@@ -135,7 +135,11 @@ export default function Home(){
  const chosenAccount=accountOptions.find(a=>a.id===form.account_id);
  const compatibleMethods=Object.entries(paymentMethods).filter(([id])=>!['cash','credit'].includes(id));
  function sourceChange(a){setForm(f=>({...f,account_id:a.id,payment_method:isCash(a.name)?'cash':isCredit(a.name)?'credit':['debit','card','wallet','transfer'].includes(f.payment_method)?f.payment_method:''}))}
- function applyReceipt(s){setForm(f=>({...f,category:s.category||f.category,amount:s.amount!==null?String(s.amount):f.amount,currency:s.amount!==null&&s.currency?s.currency:f.currency,payment_method:s.payment||f.payment_method,recipient_amount:s.recipientAmount?String(s.recipientAmount):f.recipient_amount,recipient_currency:s.recipientCurrency||f.recipient_currency,account_id:''}))}
+ function applyReceipt(s,onlyEmpty=false){setForm(f=>{
+  if(onlyEmpty&&f.amount)return f;
+  const currency=s.amount!=null&&s.currency?s.currency:f.currency;
+  return {...f,category:s.category||f.category,amount:s.amount!=null?String(s.amount):f.amount,currency,payment_method:s.payment||f.payment_method,recipient_amount:s.recipientAmount?String(s.recipientAmount):f.recipient_amount,recipient_currency:s.recipientCurrency||f.recipient_currency,account_id:currency===f.currency?f.account_id:''};
+ })}
  const accountName=new Map(accounts.map(x=>[x.id,x.name]));
  const requestKey=userId?userId+'/'+month+'/'+revision:null;
  const active=requestKey && snapshot?.key===requestKey?snapshot:null;
