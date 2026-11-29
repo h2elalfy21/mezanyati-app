@@ -33,7 +33,20 @@ export function ReceiptScan({onApply}){
    }
    const {data}=await worker.recognize(input);
    if(job!==seq.current)return;
-   const result=data.confidence>=50?inferReceipt(data.text):null;
+   let result=data.confidence>=37?inferReceipt(data.text):null;
+   if(result?.amount==null){
+    await worker.setParameters({tessedit_pageseg_mode:'11'});
+    if(job!==seq.current)return;
+    const retry=(await worker.recognize(input)).data;
+    if(job!==seq.current)return;
+    if(retry.confidence>=37){
+     const b=inferReceipt(retry.text);
+     if(!result)result=b;
+     else if(b.amount!==null&&!(result.currency&&b.currency&&result.currency!==b.currency)){
+       result={...result,amount:b.amount,currency:b.currency??result.currency,category:result.category??b.category,payment:result.payment??b.payment,bank:result.bank??b.bank,last4:result.last4??b.last4};
+     }
+    }
+   }
    if(!result||!Object.values(result).some(x=>x!==null)){setStatus('القراءة مش واضحة. تقدر تكتب التفاصيل بنفسك وتحفظ الصورة.');return}
    setSuggestion(result);setStatus('');
   }catch{if(job===seq.current)setStatus('تعذّرت قراءة الصورة. تقدر تكتب التفاصيل بنفسك وتحفظ المرفق.')}
@@ -44,9 +57,9 @@ export function ReceiptScan({onApply}){
  {status&&<p role="status" className="muted">{status}</p>}
  {suggestion&&<div className="receipt-panel">
    <strong>راجع اقتراح الصورة</strong>
-   <p>{[suggestion.category&&'التصنيف: '+suggestion.category,suggestion.amount!==null&&'الإجمالي: '+suggestion.amount+(suggestion.currency?' '+suggestion.currency:''),suggestion.payment&&'الدفع: '+paymentMethods[suggestion.payment],suggestion.bank&&'البنك الظاهر: '+suggestion.bank,suggestion.last4&&'آخر ٤ أرقام ظاهرة: '+suggestion.last4].filter(Boolean).join(' · ')}</p>
+   <p>{[suggestion.category&&'التصنيف: '+suggestion.category,suggestion.amount!==null?'الإجمالي المقترح: '+suggestion.amount+(suggestion.currency?' '+suggestion.currency:''):'المبلغ مش واضح في الصورة. اكتبه يدويًا',suggestion.payment&&'الدفع: '+paymentMethods[suggestion.payment],suggestion.bank&&'البنك الظاهر: '+suggestion.bank,suggestion.last4&&'آخر ٤ أرقام ظاهرة: '+suggestion.last4].filter(Boolean).join(' · ')}</p>
    <p className="muted">اختار الحساب أو الكارت بنفسك. الأرقام الناقصة مش بيتخمّنها التطبيق.</p>
-   <button type="button" className="btn secondary" onClick={()=>{onApply(suggestion);setStatus('اتطبّقت البيانات المقترحة. راجعها واختار الحساب قبل الحفظ.');setSuggestion(null)}}>استخدم الاقتراح</button>
+   <button type="button" className="btn secondary" onClick={()=>{onApply(suggestion);setStatus(suggestion.amount===null?'اتطبّقت البيانات اللي ظهرت. اكتب المبلغ واختار البنك أو الكاش قبل الحفظ.':'اتطبّق الاقتراح. راجع المبلغ واختار البنك أو الكاش قبل الحفظ.');setSuggestion(null)}}>استخدم الاقتراح</button>
  </div>}
  </div>;
 }
