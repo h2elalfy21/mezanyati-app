@@ -260,11 +260,11 @@ export default function Home(){
   {!accountsReady?<p role={accountState?.status==='error'?'alert':'status'} className="muted">{accountState?.status==='error'?'الأرصدة غير متاحة حاليًا.':'جارٍ تحميل الأرصدة…'} {accountState?.status==='error'&&<button className="quiet" onClick={refresh}>إعادة المحاولة</button>}</p>:<>
    {accounts.length?<><div className="figures">{Object.keys(currencies).filter(c=>accounts.some(a=>a.currency===c)).map(c=><Figure key={c} label={'المتاح · '+c} currency={c} value={accounts.filter(a=>a.currency===c).reduce((n,a)=>n+Math.round(Number(a.balance)*100),0)/100}/>)}</div>
    <ul className="history">{accounts.map(a=><li key={a.id}><div className="history-main"><strong>{a.name}</strong><span className="tag"><bdi>{a.currency}</bdi></span></div><strong className={Number(a.balance)<0?'tone-out':''}><bdi>{money(Number(a.balance),a.currency)}</bdi></strong></li>)}</ul></>:<p className="muted">مفيش حسابات مسجّلة لسه. أضف حساب بنكي أو الكاش.</p>}
-   {tab==='accounts'&&<><p className="muted">اكتب الرصيد المتاح الآن بعد المصاريف اللي اتخصمت بالفعل. العمليات القديمة تفضل زي ما هي ومش بتتخصم تاني. اختار نفس العملة عند تسجيل الحركة.</p>
+   {tab==='accounts'&&<details><summary>إضافة حساب جديد</summary><p className="muted">الرصيد الافتتاحي بيتكتب مرة واحدة للحساب الجديد. بعد كده الرصيد بيتحدّث تلقائيًا مع أي دخل أو مصروف متسجل على الحساب. العمليات اللي اتحسبت قبل كده ما بتتخصمش تاني.</p>
    <form className="form" onSubmit={addAccount}><label>اسم الحساب<input name="account_name" autoComplete="off" maxLength={50} required placeholder="مثال: FAB أو DIB أو الكاش" value={accountForm.name} onChange={e=>setAccountForm({...accountForm,name:e.target.value})}/></label>
    <label>عملة الحساب<select name="account_currency" value={accountForm.currency} onChange={e=>setAccountForm({...accountForm,currency:e.target.value})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
-   <label>الرصيد الحالي<input name="opening_balance" type="number" dir="ltr" inputMode="decimal" step="0.01" min="-999999999999.99" max="999999999999.99" required value={accountForm.opening} onChange={e=>setAccountForm({...accountForm,opening:e.target.value})}/></label>
-   <div className="form-actions"><button className="btn" disabled={saving}>إضافة حساب</button></div></form></>}
+   <label>الرصيد الافتتاحي (مرة واحدة)<input name="opening_balance" type="number" dir="ltr" inputMode="decimal" step="0.01" min="-999999999999.99" max="999999999999.99" required value={accountForm.opening} onChange={e=>setAccountForm({...accountForm,opening:e.target.value})}/></label>
+   <div className="form-actions"><button className="btn" disabled={saving}>إضافة حساب</button></div></form></details>}
   </>}
  </section>}
  {tab==='overview'&&(readiness||<>
