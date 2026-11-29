@@ -1,7 +1,9 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
-import {ReceiptPanel,acceptReceipt,putReceipt,receiptError,receiptList} from './receipts';
+import {ReceiptPanel,putReceipt,receiptError,receiptList} from './receipts';
+import {ReceiptScan} from './receipt-scan';
+import {paymentMethods,matchesPayment,isCredit} from '../lib/receipt-inference.mjs';
 import {Portfolio} from './portfolio';
 import {exportFields,exportHeaders,makeXlsx} from '../lib/exports.mjs';
 import {monthBounds,monthlySummary,monthlyAnalytics,filterHistory,rowKind,chronologicalHistory,groupHistory,recordedTime,currencyCodes} from '../lib/transactions.mjs';
@@ -11,7 +13,7 @@ const currencies=Object.fromEntries(currencyCodes.map(code=>[code,currencyLabels
 const kinds={expense:'مصروف',income:'دخل',debt:'دين / التزام'};
 const categories=['راتب','طعام','إيجار','مواصلات','فواتير','أسرة مصر','تحويل','سفر','كريدت كارد','مدخرات','تسوق','أخرى'];
 const dateToday=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Dubai'});
-const freshForm=(month)=>({kind:'expense',amount:'',currency:'AED',category:'طعام',note:'',account_id:'',occurred_on:dateToday().startsWith(month)?dateToday():month+'-01'});
+const freshForm=(month)=>({kind:'expense',amount:'',currency:'AED',category:'طعام',note:'',account_id:'',payment_method:'',occurred_on:dateToday().startsWith(month)?dateToday():month+'-01'});
 const money=(n,c)=>new Intl.NumberFormat('ar-AE',{style:'currency',currency:c,maximumFractionDigits:2}).format(n);
 const dateLabel=(day)=>day?new Intl.DateTimeFormat('ar-AE',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z')):'—';
 const monthLabel=(month)=>new Intl.DateTimeFormat('ar-AE',{year:'numeric',month:'long',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z'));
@@ -49,7 +51,7 @@ function FundingSummary({currency,funding,status,excluded}){
  {funding?<><div className="funding-total"><Figure label="المتبقي حسب السجل للفترة المعروضة" value={Number(funding.ending_balance)} currency={currency}/></div>
  <div className="figures"><Figure label="الرصيد قبل حركات الفترة" value={Number(funding.base_balance)} currency={currency}/><Figure label="+ دخل الحسابات" value={Number(funding.inflows)} currency={currency}/><Figure label="− خارج من الحسابات" value={Number(funding.outflows)} currency={currency}/></div>
  <p className="muted">ده رصيد دفتر «ميزانيتي»، مش قراءة مباشرة من البنك. الحركات المحتسبة في الرصيد الافتتاحي ما بتتحسبش تاني.</p></>:<p className="muted">{status==='error'?'حسبة الرصيد مش متاحة دلوقتي. الأرقام المسجّلة في الحسابات ما اتغيّرتش.':status==='ready'?'مفيش حساب مسجّل بالعملة دي للفترة المعروضة.':'جارٍ حساب الرصيد…'}</p>}
- {excluded>0&&<p className="muted">فيه {excluded} حركة في سجل الشهر من غير حساب أو محسوبة في الرصيد الافتتاحي أو بعد النهارده. بتظهر في السجل، لكن مش بتتضاف في الحسبة دي.</p>}
+ {excluded>0&&<p className="muted">فيه {excluded} حركة في سجل الشهر من غير حساب نقدي، أو محسوبة في الرصيد الافتتاحي، أو بعد النهارده. بتظهر في السجل، لكن مش بتتضاف في الحسبة دي.</p>}
  </section>;
 }
 
@@ -125,7 +127,10 @@ export default function Home(){
  const accountPending=useRef(false);
  const accountsReady=accountState?.userId===userId&&accountState?.status==='ready';
  const accounts=accountsReady?accountState.rows:[];
- const accountOptions=accounts.filter(a=>a.currency===form.currency);
+ const liquidAccounts=accounts.filter(a=>!isCredit(a.name));
+ const accountOptions=accounts.filter(a=>a.currency===form.currency&&matchesPayment(a.name,form.payment_method));
+ function paymentChange(payment_method){setForm(f=>({...f,payment_method,account_id:accounts.some(a=>a.id===f.account_id&&matchesPayment(a.name,payment_method))?f.account_id:''}))}
+ function applyReceipt(s){setForm(f=>({...f,category:s.category||f.category,amount:s.amount!==null?String(s.amount):f.amount,currency:s.currency||f.currency,payment_method:s.payment||f.payment_method,account_id:''}))}
  const accountName=new Map(accounts.map(x=>[x.id,x.name]));
  const requestKey=userId?userId+'/'+month+'/'+revision:null;
  const active=requestKey && snapshot?.key===requestKey?snapshot:null;
@@ -197,7 +202,7 @@ export default function Home(){
  const fundingReady=fundingState?.key===requestKey?fundingState:null;
  const funding=fundingReady?.rows.find(row=>row.currency===displayCurrency);
  const today=dateToday();
- const excluded=items.filter(t=>t.currency===displayCurrency&&['income','expense'].includes(rowKind(t))&&(!t.account_id||t.included_in_opening||t.occurred_on>today)).length;
+ const excluded=items.filter(t=>t.currency===displayCurrency&&['income','expense'].includes(rowKind(t))&&(!t.account_id||t.included_in_opening||t.occurred_on>today||isCredit(accountName.get(t.account_id)))).length;
  const totals=useMemo(()=>monthlySummary(items),[items]);
  const visible=useMemo(()=>chronologicalHistory(filterHistory(items,filters).filter(x=>!filters.account||x.account_id===filters.account)).map(x=>({...x,accountName:accountName.get(x.account_id)})),[items,filters,accountState]);
  const days=useMemo(()=>groupHistory(visible),[visible]);
@@ -267,7 +272,7 @@ export default function Home(){
   if(hasReceipt){const issue=receiptError(receipt);if(issue){setOperation({error:true,text:issue});return}}
   savePending.current=true;setSaving(true);setOperation(null);
   try{
-   const {data,error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note:form.note,occurred_on:occurredOn,...(accountId?{account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'}:{})}).select('id').single();
+   const {data,error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note:form.note,occurred_on:occurredOn,...(form.kind==='expense'&&form.payment_method?{payment_method:form.payment_method}:{}),...(accountId?{account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'}:{})}).select('id').single();
    if(error){setOperation({error:true,text:'تعذّر الحفظ: '+error.message});return}
    let receiptFailed=false;
    if(hasReceipt){try{await putReceipt(userId,data.id,receipt)}catch{receiptFailed=true}}
@@ -315,8 +320,8 @@ export default function Home(){
   <div className="section-heading"><div><h2 id="accounts-heading">الحسابات والأرصدة</h2><p className="muted">رصيدك في البنك والكاش، منفصل عن صافي الشهر.</p></div>
   {tab==='overview'&&<button className="btn secondary" onClick={()=>navigate('accounts')}>إدارة الحسابات</button>}</div>
   {!accountsReady?<p role={accountState?.status==='error'?'alert':'status'} className="muted">{accountState?.status==='error'?'الأرصدة غير متاحة حاليًا.':'جارٍ تحميل الأرصدة…'} {accountState?.status==='error'&&<button className="quiet" onClick={refresh}>إعادة المحاولة</button>}</p>:<>
-   {accounts.length?<><div className="figures">{Object.keys(currencies).filter(c=>accounts.some(a=>a.currency===c)).map(c=><Figure key={c} label={'المتاح · '+c} currency={c} value={accounts.filter(a=>a.currency===c).reduce((n,a)=>n+Math.round(Number(a.balance)*100),0)/100}/>)}</div>
-   <ul className="wallet-cards">{accounts.map(a=><li key={a.id}><div className="wallet-card-top"><AccountIcon name={a.name}/><bdi className="tag">{a.currency}</bdi></div><strong className="wallet-name">{a.name}</strong><strong className={Number(a.balance)<0?'tone-out wallet-value':'wallet-value'}><bdi>{money(Number(a.balance),a.currency)}</bdi></strong></li>)}</ul></>:<p className="muted">مفيش حسابات مسجّلة لسه. أضف حساب بنكي أو الكاش.</p>}
+   {accounts.length?<><div className="figures">{Object.keys(currencies).filter(c=>liquidAccounts.some(a=>a.currency===c)).map(c=><Figure key={c} label={'المتاح · '+c} currency={c} value={liquidAccounts.filter(a=>a.currency===c).reduce((n,a)=>n+Math.round(Number(a.balance)*100),0)/100}/>)}</div>
+   <ul className="wallet-cards">{accounts.map(a=><li key={a.id}><div className="wallet-card-top"><AccountIcon name={a.name}/><bdi className="tag">{a.currency}</bdi></div><strong className="wallet-name">{a.name}{isCredit(a.name)&&' · ائتمان'}</strong><strong className={Number(a.balance)<0?'tone-out wallet-value':'wallet-value'}><bdi>{money(Number(a.balance),a.currency)}</bdi></strong></li>)}</ul></>:<p className="muted">مفيش حسابات مسجّلة لسه. أضف حساب بنكي أو الكاش.</p>}
    {tab==='accounts'&&<details><summary>إضافة حساب جديد</summary><p className="muted">الرصيد الافتتاحي بيتكتب مرة واحدة للحساب الجديد. بعد كده الرصيد بيتحدّث تلقائيًا مع أي دخل أو مصروف متسجل على الحساب. العمليات اللي اتحسبت قبل كده ما بتتخصمش تاني.</p>
    <form className="form" onSubmit={addAccount}><label>اسم الحساب<input name="account_name" autoComplete="off" maxLength={50} required placeholder="مثال: FAB أو DIB أو الكاش" value={accountForm.name} onChange={e=>setAccountForm({...accountForm,name:e.target.value})}/></label>
    <label>عملة الحساب<select name="account_currency" value={accountForm.currency} onChange={e=>setAccountForm({...accountForm,currency:e.target.value})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
@@ -355,7 +360,7 @@ export default function Home(){
   <ul className="history">{rows.map(x=>{
    const clock=recordedTime(x);
    return <li key={x.id}>
-    <div className="history-main"><strong>{x.category||'بدون تصنيف'}</strong><div className="history-meta"><span className={'tag kind-'+rowKind(x)}>{kinds[rowKind(x)]||'غير مصنّف'}</span>{x.accountName&&<span className="tag"><bdi>{x.accountName}</bdi></span>}{clock?<time className="history-clock" dateTime={x.created_at} aria-label={'وقت التسجيل بتوقيت دبي '+clock.label}><bdi>{clock.label}</bdi></time>:<span className="history-clock-unknown">بدون وقت</span>}</div>{x.note&&<p className="muted">{x.note}</p>}</div>
+    <div className="history-main"><strong>{x.category||'بدون تصنيف'}</strong><div className="history-meta"><span className={'tag kind-'+rowKind(x)}>{kinds[rowKind(x)]||'غير مصنّف'}</span>{x.accountName&&<span className="tag"><bdi>{x.accountName}</bdi></span>}{paymentMethods[x.payment_method]&&<span className="tag">{paymentMethods[x.payment_method]}</span>}{clock?<time className="history-clock" dateTime={x.created_at} aria-label={'وقت التسجيل بتوقيت دبي '+clock.label}><bdi>{clock.label}</bdi></time>:<span className="history-clock-unknown">بدون وقت</span>}</div>{x.note&&<p className="muted">{x.note}</p>}</div>
     <strong className={'amount '+(rowKind(x)==='income'?'tone-good':rowKind(x)==='expense'?'tone-out':'')}><bdi>{money(Number(x.amount),x.currency)}</bdi></strong>
     <button className="quiet trash" aria-label={'حذف عملية '+(x.category||'بدون تصنيف')} onClick={()=>remove(x.id)}>حذف</button>
     <div className="receipt-row"><ReceiptPanel key={userId+'/'+x.id} user={userId} transaction={x.id}/></div>
@@ -364,17 +369,17 @@ export default function Home(){
  </section>)}
  </div>}</section>)}
  {tab==='add'&&<section className="panel"><div className="section-heading"><div><h2>عملية مالية جديدة</h2><p className="muted">تسجيل في الميزانية فقط، بدون تحويل أو دفع.</p></div></div>
- <form className="form" onSubmit={add}><label>نوع العملية<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value,account_id:''})}>{Object.entries(kinds).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+ <form className="form" onSubmit={add}><label>نوع العملية<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value,account_id:'',payment_method:''})}>{Object.entries(kinds).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
  <label>المبلغ<input type="number" dir="ltr" inputMode="decimal" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
  <label>العملة<select value={form.currency} onChange={e=>setForm({...form,currency:e.target.value,account_id:''})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+ {form.kind==='expense'&&<><ReceiptScan onApply={applyReceipt}/><label>طريقة الدفع (اختياري)<select value={form.payment_method} onChange={e=>paymentChange(e.target.value)}><option value="">اختار طريقة الدفع</option>{Object.entries(paymentMethods).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label></>}
  <AccountPicker accounts={accountOptions} value={form.account_id} onChange={account_id=>setForm({...form,account_id})}/>
  {form.kind!=='debt'&&form.account_id&&<label className="balance-checkbox"><span><input type="checkbox" name="included_in_opening" value="yes" key={form.account_id}/> الحركة دي اتحسبت بالفعل في الرصيد الافتتاحي</span></label>}
- {accountsReady&&!accountOptions.length&&<p className="muted">أضف حساب أو كاش بهذه العملة أولًا. <button type="button" className="quiet" onClick={()=>{setAccountForm({...accountDefaults,currency:form.currency});navigate('accounts')}}>فتح الحسابات</button></p>}
+ {accountsReady&&!accountOptions.length&&<p className="muted">{form.payment_method==='credit'?'ضيف حساب للكارت الائتماني باسمه (مثلاً آفاق أو Credit) عشان مشترياته ما تتخصمش من حساب الخصم.':form.payment_method==='cash'?'أضف حساب كاش بنفس العملة أولًا.':'أضف حساب مناسب لطريقة الدفع وبنفس العملة أولًا.'} <button type="button" className="quiet" onClick={()=>{setAccountForm({...accountDefaults,currency:form.currency});navigate('accounts')}}>فتح الحسابات</button></p>}
  {form.kind==='debt'&&<p className="muted">تسجيل الدين لا يغيّر رصيد الحساب. سجّل السداد كمصروف عند الدفع.</p>}
  <label>التصنيف<select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{categories.map(x=><option key={x}>{x}</option>)}</select></label>
  <label>التاريخ<input type="date" name="occurred_on" value={form.occurred_on} onChange={e=>setForm({...form,occurred_on:e.target.value})} required/></label>
- <label className="receipt-field">الفاتورة (اختياري)<input name="receipt" type="file" accept={acceptReceipt}/><span>صورة أو PDF لحد ٨ ميغابايت. المرفق خاص بحسابك.</span></label>
- <label>ملاحظة<input value={form.note} maxLength={300} onChange={e=>setForm({...form,note:e.target.value})} placeholder="وصف اختياري"/></label><div className="form-actions"><button className="btn" disabled={saving||!accountsReady||!accountOptions.length}>{saving?'جارٍ الحفظ…':'حفظ العملية'}</button><button className="btn secondary" type="button" disabled={saving} onClick={()=>navigate('history')}>إلغاء</button></div></form></section>}
+  <label>ملاحظة<input value={form.note} maxLength={300} onChange={e=>setForm({...form,note:e.target.value})} placeholder="وصف اختياري"/></label><div className="form-actions"><button className="btn" disabled={saving||!accountsReady||!accountOptions.length}>{saving?'جارٍ الحفظ…':'حفظ العملية'}</button><button className="btn secondary" type="button" disabled={saving} onClick={()=>navigate('history')}>إلغاء</button></div></form></section>}
  {tab==='history'&&!readiness&&visible.length>0&&<HistoryPrintReport month={month} rows={visible} filters={filters}/>}
  <footer className="muted">ميزانيتي للتخطيط والمتابعة. التطبيق لا يحرّك أي أموال.</footer>
  </main>;
