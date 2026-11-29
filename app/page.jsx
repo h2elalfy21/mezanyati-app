@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
+import {ReceiptPanel,acceptReceipt,putReceipt,receiptError,receiptList} from './receipts';
 import {Portfolio} from './portfolio';
 import {exportFields,exportHeaders,makeXlsx} from '../lib/exports.mjs';
 import {monthBounds,monthlySummary,monthlyAnalytics,filterHistory,rowKind,chronologicalHistory,groupHistory,recordedTime,currencyCodes} from '../lib/transactions.mjs';
@@ -42,9 +43,31 @@ function AccountPicker({accounts,value,onChange}){
 function Figure({label,value,currency,tone}){
  return <div className="figure"><span>{label}</span><strong className={tone}><bdi>{money(value,currency)}</bdi></strong></div>;
 }
+function FundingSummary({currency,funding,status,excluded}){
+ return <section className="panel funding" aria-labelledby="funding-title">
+ <div className="section-heading"><div><div className="eyebrow">الرصيد والحركة</div><h2 id="funding-title">حسبة الرصيد المسجّل</h2></div><bdi className="tag">{currency}</bdi></div>
+ {funding?<><div className="funding-total"><Figure label="المتبقي حسب السجل للفترة المعروضة" value={Number(funding.ending_balance)} currency={currency}/></div>
+ <div className="figures"><Figure label="الرصيد قبل حركات الفترة" value={Number(funding.base_balance)} currency={currency}/><Figure label="+ دخل الحسابات" value={Number(funding.inflows)} currency={currency}/><Figure label="− خارج من الحسابات" value={Number(funding.outflows)} currency={currency}/></div>
+ <p className="muted">ده رصيد دفتر «ميزانيتي»، مش قراءة مباشرة من البنك. الحركات المحتسبة في الرصيد الافتتاحي ما بتتحسبش تاني.</p></>:<p className="muted">{status==='error'?'حسبة الرصيد مش متاحة دلوقتي. الأرقام المسجّلة في الحسابات ما اتغيّرتش.':status==='ready'?'مفيش حساب مسجّل بالعملة دي للفترة المعروضة.':'جارٍ حساب الرصيد…'}</p>}
+ {excluded>0&&<p className="muted">فيه {excluded} حركة في سجل الشهر من غير حساب أو محسوبة في الرصيد الافتتاحي أو بعد النهارده. بتظهر في السجل، لكن مش بتتضاف في الحسبة دي.</p>}
+ </section>;
+}
+
+function BudgetGuide({currency,ranked}){
+ const [paid,setPaid]=useState(''),[alternative,setAlternative]=useState('');
+ const likely=ranked.filter(x=>['تسوق','طعام','فواتير','سفر'].includes(x.name)).slice(0,3);
+ const saving=paid!==''&&alternative!==''&&Number(paid)>0&&Number(alternative)>=0?Math.max(0,Math.round((Number(paid)-Number(alternative))*100)/100):null;
+ return <section className="panel budget-guide" aria-labelledby="budget-guide-title"><h2 id="budget-guide-title">اقتراحات مافريك</h2>
+ <ol><li><strong>راجع الصرف:</strong> {likely.length?<>ابدأ بـ {likely.map(x=>x.name+' ('+money(x.amount,currency)+')').join('، ')}. راجع الفواتير عشان تفرّق بين الضروري، اللي تقدر تستغنى عنه، واللي تلاقي له بديل أرخص.</>:'راجع أي مشتريات اختيارية أو اشتراكات مش بتستخدمها. مفيش بيانات كفاية هنا أحكم على بند بعينه.'}</li>
+ <li><strong>رتّب الادخار:</strong> غطّي الضروريات والمدفوعات المستحقة الأول. حط حد أسبوعي للكماليات، وخلي التوفير المحقّق جزء من احتياطي طوارئ منفصل.</li>
+ <li><strong>فكّر في الاستثمار بعد كده:</strong> بعد احتياطي الطوارئ والديون عالية التكلفة، فكّر في استثمار طويل الأجل يناسب هدفك وقدرتك على تحمل الخسارة. الرصيد الحالي مش كله فائض للاستثمار.</li></ol>
+ <div className="compare-price"><h3>قارن ببديل أرخص</h3><p className="muted">قارن نفس الكمية والجودة، بعد التوصيل والرسوم.</p><div className="form"><label>السعر المدفوع<input type="number" min="0" step="0.01" dir="ltr" inputMode="decimal" value={paid} onChange={e=>setPaid(e.target.value)}/></label><label>سعر البديل<input type="number" min="0" step="0.01" dir="ltr" inputMode="decimal" value={alternative} onChange={e=>setAlternative(e.target.value)}/></label></div>
+ {saving!==null&&<p role="status">{saving>0?<>توفير محتمل: <strong><bdi>{money(saving,currency)}</bdi></strong></>:'مفيش توفير بالسعر ده.'}</p>}</div></section>;
+}
+
 function CurrencySummary({currency,summary}){
  return <section className="panel currency-card"><div className="currency-heading"><h2><span className="signal-dot" aria-hidden="true"/>{currencies[currency]}</h2><bdi className="tag">{currency}</bdi></div>
- <div className="balance"><Figure label="الصافي (الدخل − المصروفات)" value={summary.income-summary.expense} currency={currency} tone={summary.income>=summary.expense?'tone-good':'tone-out'}/></div>
+ <p className="muted ledger-caption">إجماليات الحركات زي ما اتسجلت، وليست الرصيد المتاح.</p>
  <div className="figures"><Figure label="الدخل" value={summary.income} currency={currency}/><Figure label="المصروفات" value={summary.expense} currency={currency}/><Figure label="الديون المسجلة" value={summary.debt} currency={currency}/></div></section>;
 }
 
@@ -54,14 +77,10 @@ function MetricBar({share,tone}){
  return <span className={'analytics-track '+tone} aria-hidden="true"><span style={{width:`${Math.min(share,1)*100}%`}}/></span>;
 }
 function CurrencyAnalytics({currency,analytics}){
- const {active,income,expense,spendingRatio,maxWeek,weeks,categories:ranked}=analytics;
+ const {active,maxWeek,weeks,categories:ranked}=analytics;
  return <section className="analytics-card" aria-labelledby={'analytics-'+currency}>
  <div className="currency-heading"><h3 id={'analytics-'+currency}>{currencies[currency]}</h3><bdi className="tag">{currency}</bdi></div>
  {!active?<p className="analytics-empty muted">لا دخل أو مصروفات مؤهلة للتحليل بهذه العملة هذا الشهر.</p>:<>
- <div className="analytics-signal">
-  <div><span>نسبة المصروفات للدخل</span><strong className={spendingRatio===null?'':spendingRatio>1?'tone-out':'tone-good'}><bdi>{spendingRatio===null?'غير متاحة':percent(spendingRatio)}</bdi></strong></div>
-  {spendingRatio===null?<p className="muted">سجّل دخلاً بهذه العملة لحساب النسبة.</p>:<><MetricBar share={spendingRatio} tone={expense>income?'expense-track':'income-track'}/><p className="muted">{expense>income?'المصروفات أعلى من الدخل.':'المصروفات لا تتجاوز الدخل المسجّل.'}</p></>}
- </div>
  <h4>حركة الدخل والمصروفات خلال الشهر</h4>
  <table className="analytics-table">
   <caption className="visually-hidden">{'الدخل والمصروفات حسب أيام الشهر، '+currencies[currency]}</caption>
@@ -98,6 +117,7 @@ export default function Home(){
  const [filters,setFilters]=useState(filterDefaults);
  const [displayCurrency,setDisplayCurrency]=useState('AED');
  const [snapshot,setSnapshot]=useState(null);
+ const [fundingState,setFundingState]=useState(null);
  const userId=session?.user?.id;
  const [accountState,setAccountState]=useState(null),[accountForm,setAccountForm]=useState(accountDefaults);
  const accountPending=useRef(false);
@@ -164,6 +184,18 @@ export default function Home(){
   })();
   return()=>{alive=false;abort.abort()};
  },[userId,revision]);
+ useEffect(()=>{
+  if(!userId)return;
+  const ac=new AbortController(),{start,end}=monthBounds(month);
+  (async()=>{try{const {data,error}=await supabase.rpc('budget_month_funding',{date_start:start,date_end:end}).abortSignal(ac.signal);
+    if(!ac.signal.aborted)setFundingState({key:requestKey,status:error?'error':'ready',rows:error?[]:data??[]});
+  }catch{if(!ac.signal.aborted)setFundingState({key:requestKey,status:'error',rows:[]})}})();
+  return ()=>ac.abort();
+ },[userId,month,requestKey]);
+ const fundingReady=fundingState?.key===requestKey?fundingState:null;
+ const funding=fundingReady?.rows.find(row=>row.currency===displayCurrency);
+ const today=dateToday();
+ const excluded=items.filter(t=>t.currency===displayCurrency&&['income','expense'].includes(rowKind(t))&&(!t.account_id||t.included_in_opening||t.occurred_on>today)).length;
  const totals=useMemo(()=>monthlySummary(items),[items]);
  const visible=useMemo(()=>chronologicalHistory(filterHistory(items,filters).filter(x=>!filters.account||x.account_id===filters.account)).map(x=>({...x,accountName:accountName.get(x.account_id)})),[items,filters,accountState]);
  const days=useMemo(()=>groupHistory(visible),[visible]);
@@ -229,12 +261,17 @@ export default function Home(){
   if(!accountsReady||!accountOptions.some(a=>a.id===accountId)){
    setOperation({error:true,text:'اختار الحساب أو الكاش قبل الحفظ.'});return
   }
+  const receipt=fields.get('receipt'),hasReceipt=receipt&&typeof receipt==='object'&&Boolean(receipt.name);
+  if(hasReceipt){const issue=receiptError(receipt);if(issue){setOperation({error:true,text:issue});return}}
   savePending.current=true;setSaving(true);setOperation(null);
   try{
-   const {error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note:form.note,occurred_on:occurredOn,...(accountId?{account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'}:{})});
+   const {data,error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note:form.note,occurred_on:occurredOn,...(accountId?{account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'}:{})}).select('id').single();
    if(error){setOperation({error:true,text:'تعذّر الحفظ: '+error.message});return}
+   let receiptFailed=false;
+   if(hasReceipt){try{await putReceipt(userId,data.id,receipt)}catch{receiptFailed=true}}
    const savedMonth=occurredOn.slice(0,7);
-   chooseMonth(savedMonth);setForm(freshForm(savedMonth));refresh();setTab('history');setOperation({text:'تم حفظ العملية.'});
+   chooseMonth(savedMonth);setForm(freshForm(savedMonth));refresh();setTab('history');window.scrollTo(0,0);
+   setOperation(receiptFailed?{error:true,text:'العملية اتحفظت، لكن الفاتورة ما اترفعتش. ارفعها من زر «الفاتورة» في سجل الحركات، وما تسجّلش العملية تاني.'}:{text:hasReceipt?'تم حفظ العملية والفاتورة.':'تم حفظ العملية.'});
   }catch{setOperation({error:true,text:'تعذّر التحقق من الحفظ. راجع السجل قبل المحاولة مرة أخرى.'})}
   finally{savePending.current=false;setSaving(false)}
  }
@@ -242,6 +279,7 @@ export default function Home(){
   if(!session||removePending.current.has(id)||!confirm('حذف العملية؟'))return;
   removePending.current.add(id);setOperation(null);
   try{
+   if((await receiptList(userId,id)).length){setOperation({error:true,text:'العملية عليها فاتورة. لو متأكد من الحذف، احذف المرفق من زر «الفاتورة» الأول.'});return}
    const {error}=await supabase.from('transactions').delete().eq('id',id);
    if(error)setOperation({error:true,text:'تعذّر الحذف: '+error.message});
    else refresh();
@@ -284,15 +322,17 @@ export default function Home(){
    <div className="form-actions"><button className="btn" disabled={saving}>إضافة حساب</button></div></form></details>}
   </>}
  </section>}
- {tab==='overview'&&(readiness||<div className="overview-summary"><CurrencySummary currency={displayCurrency} summary={totals[displayCurrency]}/><button type="button" className="btn secondary" onClick={()=>navigate('analytics')}><UiIcon name="chart"/>عرض تحليل الشهر</button></div>)}
+ {tab==='overview'&&(readiness||<div className="overview-summary"><FundingSummary currency={displayCurrency} funding={funding} status={fundingReady?.status} excluded={excluded}/><CurrencySummary currency={displayCurrency} summary={totals[displayCurrency]}/><button type="button" className="btn secondary" onClick={()=>navigate('analytics')}><UiIcon name="chart"/>عرض تحليل الشهر</button></div>)}
  {tab==='analytics'&&(readiness||<>
  <section className="panel insight analytics" aria-labelledby="analytics-heading"><div className="section-heading analytics-heading">
-  <div><div className="eyebrow hero-kicker"><span aria-hidden="true"/> مؤشرات الميزانية</div><h2 id="analytics-heading">تحليل الشهر</h2><p className="muted">قارن الدخل بالمصروفات واعرف أين يذهب أكبر جزء منها.</p></div>
+  <div><div className="eyebrow hero-kicker"><span aria-hidden="true"/> مؤشرات الميزانية</div><h2 id="analytics-heading">تحليل الشهر</h2><p className="muted">شوف رصيدك مع حركة الشهر والبنود اللي تستاهل المراجعة.</p></div>
   <button className="btn secondary" onClick={()=>navigate('history')}>عرض السجل</button>
  </div>
+ <FundingSummary currency={displayCurrency} funding={funding} status={fundingReady?.status} excluded={excluded}/>
  <div className="analytics-grid"><CurrencyAnalytics currency={displayCurrency} analytics={analytics[displayCurrency]}/></div>
  <p className="muted analytics-definition">التحليل يستبعد الديون والعمليات المصنّفة «تحويل». السجل والملخص يعرضان العمليات كما سُجّلت. مقياس الرسم منفصل لكل عملة.</p>
  </section>
+ <BudgetGuide key={displayCurrency} currency={displayCurrency} ranked={analytics[displayCurrency].categories}/>
  </>)}
  {tab==='history'&&(readiness||<section className="panel"><div className="section-heading"><div><h2>سجل العمليات</h2><p className="muted">{visible.length} من {items.length} عملية في الشهر</p></div><button className="btn" onClick={startForm}>إضافة عملية</button></div>
  <div className="filters"><label>العملة<select value={filters.currency} onChange={e=>updateFilter('currency',e.target.value)}><option value="">الكل</option>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
@@ -316,6 +356,7 @@ export default function Home(){
     <div className="history-main"><strong>{x.category||'بدون تصنيف'}</strong><div className="history-meta"><span className={'tag kind-'+rowKind(x)}>{kinds[rowKind(x)]||'غير مصنّف'}</span>{x.accountName&&<span className="tag"><bdi>{x.accountName}</bdi></span>}{clock?<time className="history-clock" dateTime={x.created_at} aria-label={'وقت التسجيل بتوقيت دبي '+clock.label}><bdi>{clock.label}</bdi></time>:<span className="history-clock-unknown">بدون وقت</span>}</div>{x.note&&<p className="muted">{x.note}</p>}</div>
     <strong className={'amount '+(rowKind(x)==='income'?'tone-good':rowKind(x)==='expense'?'tone-out':'')}><bdi>{money(Number(x.amount),x.currency)}</bdi></strong>
     <button className="quiet trash" aria-label={'حذف عملية '+(x.category||'بدون تصنيف')} onClick={()=>remove(x.id)}>حذف</button>
+    <div className="receipt-row"><ReceiptPanel key={userId+'/'+x.id} user={userId} transaction={x.id}/></div>
    </li>;
   })}</ul>
  </section>)}
@@ -330,6 +371,7 @@ export default function Home(){
  {form.kind==='debt'&&<p className="muted">تسجيل الدين لا يغيّر رصيد الحساب. سجّل السداد كمصروف عند الدفع.</p>}
  <label>التصنيف<select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{categories.map(x=><option key={x}>{x}</option>)}</select></label>
  <label>التاريخ<input type="date" name="occurred_on" value={form.occurred_on} onChange={e=>setForm({...form,occurred_on:e.target.value})} required/></label>
+ <label className="receipt-field">الفاتورة (اختياري)<input name="receipt" type="file" accept={acceptReceipt}/><span>صورة أو PDF لحد ٨ ميغابايت. المرفق خاص بحسابك.</span></label>
  <label>ملاحظة<input value={form.note} maxLength={300} onChange={e=>setForm({...form,note:e.target.value})} placeholder="وصف اختياري"/></label><div className="form-actions"><button className="btn" disabled={saving||!accountsReady||!accountOptions.length}>{saving?'جارٍ الحفظ…':'حفظ العملية'}</button><button className="btn secondary" type="button" disabled={saving} onClick={()=>navigate('history')}>إلغاء</button></div></form></section>}
  {tab==='history'&&!readiness&&visible.length>0&&<HistoryPrintReport month={month} rows={visible} filters={filters}/>}
  <footer className="muted">ميزانيتي للتخطيط والمتابعة. التطبيق لا يحرّك أي أموال.</footer>
