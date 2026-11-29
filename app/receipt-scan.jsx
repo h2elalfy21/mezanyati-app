@@ -76,6 +76,11 @@ export function ReceiptScan({onApply}){
  {suggestion&&<div className="receipt-panel">
    <strong>راجع اقتراح الصورة</strong>
    <p>{[suggestion.category&&'التصنيف: '+suggestion.category,suggestion.amount!==null?'الإجمالي المقترح: '+suggestion.amount+(suggestion.currency?' '+suggestion.currency:''):'المبلغ المدفوع مش واضح في الصورة. اكتبه يدويًا',suggestion.invoiceCount>1?'إجمالي '+suggestion.invoiceCount+' فواتير لنفس الطلب':'',suggestion.recipientAmount?'المستلم: '+suggestion.recipientAmount+' '+suggestion.recipientCurrency:'',suggestion.payment&&'الدفع: '+paymentMethods[suggestion.payment],suggestion.bank&&'البنك الظاهر: '+suggestion.bank,suggestion.last4&&'آخر ٤ أرقام ظاهرة: '+suggestion.last4].filter(Boolean).join(' · ')}</p>
+   {suggestion.details&&<div className="receipt-details">
+    {suggestion.details.merchant&&<p>المتجر: <bdi>{suggestion.details.merchant}</bdi></p>}
+    {suggestion.details.date&&<p>تاريخ الفاتورة: <bdi>{suggestion.details.date}</bdi></p>}
+    {suggestion.details.items.length>0&&<><strong>بنود الفاتورة</strong><ul>{suggestion.details.items.map((item,i)=><li key={i}><bdi>{item.delivery?'التوصيل':item.name}{item.quantity>1?' × '+item.quantity:''}</bdi><bdi>{item.amount.toFixed(2)} {suggestion.currency}</bdi></li>)}</ul></>}
+   </div>}
    <p className="muted">اختار الحساب أو الكارت بنفسك. الأرقام الناقصة مش بيتخمّنها التطبيق.</p>
    <button type="button" className="btn secondary" onClick={()=>{onApply(suggestion);setStatus(suggestion.amount===null?'اتطبّقت البيانات اللي ظهرت. اكتب المبلغ واختار البنك أو الكاش قبل الحفظ.':'اتطبّق الاقتراح. راجع المبلغ واختار البنك أو الكاش قبل الحفظ.');setSuggestion(null)}}>استخدم الاقتراح</button>
  </div>}

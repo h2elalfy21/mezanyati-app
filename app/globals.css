@@ -180,3 +180,5 @@ html[data-theme=light] .account-art-dib{background:#dff1e9;color:#176044}
 .receipt-tools{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}.receipt-tools label{flex:1 1 200px}.receipt-field span{font-size:.8rem}
 
 .payment-source-hint{margin:0 0 .55rem;font-size:.85rem}.payment-details{grid-column:1/-1}.payment-details summary{cursor:pointer;color:var(--muted);margin:.2rem 0 .5rem}.account-unavailable{cursor:not-allowed}.account-unavailable .account-face{opacity:.75;border-style:dashed}
+
+.receipt-details{border-top:1px solid var(--line);margin-top:.6rem;padding-top:.4rem}.receipt-details ul{padding:0;margin:.35rem 0;list-style:none}.receipt-details li{display:flex;justify-content:space-between;gap:.8rem;padding:.28rem 0}.receipt-details li bdi:last-child{white-space:nowrap}
