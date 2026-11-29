@@ -21,6 +21,7 @@ create policy budget_accounts_select_own on public.budget_accounts for select to
 create policy budget_accounts_insert_own on public.budget_accounts for insert to authenticated
  with check ((select auth.uid())=user_id);
 alter table public.transactions add column if not exists account_id uuid;
+alter table public.transactions add column if not exists included_in_opening boolean not null default false;
 do $$
 begin
  if not exists(select 1 from pg_constraint where conrelid='public.transactions'::regclass and conname='transactions_budget_account_fkey') then
@@ -52,7 +53,7 @@ returns table(id uuid,name text,currency text,opening_balance numeric,balance nu
 language sql stable security invoker set search_path='' as $$
  select a.id,a.name,a.currency,a.opening_balance,
  a.opening_balance+coalesce(sum(case coalesce(nullif(to_jsonb(t)->>'kind',''),to_jsonb(t)->>'type')
-  when 'income' then t.amount when 'expense' then -t.amount else 0 end),0)
+  when 'income' then case when not t.included_in_opening then t.amount else 0 end when 'expense' then case when not t.included_in_opening then -t.amount else 0 end else 0 end),0)
  from public.budget_accounts a left join public.transactions t
  on t.account_id=a.id and t.user_id=a.user_id and t.currency=a.currency
  where a.user_id=(select auth.uid())
