@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
 import {ReceiptPanel,putReceipt,receiptError,receiptList} from './receipts';
+import {duplicateMatch,protectedTransactionId,transactionKey} from '../lib/duplicate-transactions.mjs';
 import {ReceiptScan} from './receipt-scan';
 import {receiptDraftNote} from '../lib/receipt-details.mjs';
 import {paymentMethods,isCash,isCredit} from '../lib/receipt-inference.mjs';
@@ -120,6 +121,7 @@ function HistoryPrintReport({month,rows,filters}){
 
 export default function Home(){
  const [session,setSession]=useState(null),[loading,setLoading]=useState(true),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[authMode,setAuthMode]=useState('login'),[authNotice,setAuthNotice]=useState(null);
+ const duplicateOverride=useRef(null),receiptDateHint=useRef(null);
  const [month,setMonth]=useState(()=>dateToday().slice(0,7)),[tab,setTab]=useState('overview'),[saving,setSaving]=useState(false),[operation,setOperation]=useState(null),[revision,reload]=useState(0);
  const [form,setForm]=useState(()=>freshForm(dateToday().slice(0,7)));
  const [filters,setFilters]=useState(filterDefaults);
@@ -220,7 +222,7 @@ export default function Home(){
  const analytics=useMemo(()=>monthlyAnalytics(items,month),[items,month]);
  const selectedCount=Object.values(filters).filter(Boolean).length;
  const updateFilter=(key,value)=>setFilters(q=>({...q,[key]:value}));
- const navigate=(next)=>{setTab(next);setOperation(null);window.scrollTo(0,0)};
+ const navigate=(next)=>{if(next!=='add'){duplicateOverride.current=null;receiptDateHint.current=null}setTab(next);setOperation(null);window.scrollTo(0,0)};
  const [pendingAuth,setPendingAuth]=useState(false);
  const removePending=useRef(new Set());
  const savePending=useRef(false);
@@ -287,8 +289,31 @@ export default function Home(){
   if(hasReceipt){const issue=receiptError(receipt);if(issue){setOperation({error:true,text:issue});return}}
   savePending.current=true;setSaving(true);setOperation(null);
   try{
-   const {data,error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note,occurred_on:occurredOn,...(form.kind==='expense'&&paymentMethod?{payment_method:paymentMethod}:{}),...(accountId?{account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'}:{})}).select('id').single();
-   if(error){setOperation({error:true,text:'تعذّر الحفظ: '+error.message});return}
+   const draft={user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note,occurred_on:occurredOn,...(form.kind==='expense'&&paymentMethod?{payment_method:paymentMethod}:{}),account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'};
+   const id=await protectedTransactionId(draft,hasReceipt?receipt:null);
+   const receiptDate=hasReceipt?receiptDateHint.current:null;
+   const days=[...new Set([occurredOn,receiptDate].filter(Boolean))];
+   const [sameId,rows]=await Promise.all([
+    supabase.from('transactions').select('id,occurred_on').eq('user_id',userId).eq('id',id).maybeSingle(),
+    supabase.from('transactions').select('id,kind,type,amount,currency,category,note,account_id,occurred_on').eq('user_id',userId).eq('amount',draft.amount).eq('currency',draft.currency).in('occurred_on',days).limit(500)
+   ]);
+   if(sameId.error||rows.error){setOperation({error:true,text:'ما اتحفظتش العملية: تعذّر التأكد إنها مش متكررة. جرّب تاني.'});return}
+   const prior=duplicateMatch(draft,rows.data??[],receiptDate);
+   const reason=sameId.data?(hasReceipt?'نفس ملف الفاتورة اتسجل قبل كده':'نفس بيانات المعاملة اتسجلت قبل كده'):prior?.certainty==='exact'?'في عملية بنفس المبلغ والعملة والتاريخ والحساب والوصف':null;
+   if(reason){
+    duplicateOverride.current=null;
+    setOperation({error:true,text:'ما اتحفظتش العملية: '+reason+' ('+(sameId.data?.occurred_on??prior?.match.occurred_on)+'). لو دي فاتورة لمصروف متسجل، أرفقها من سجل الحركات بدل تسجيله تاني.'});
+    return;
+   }
+   const key=JSON.stringify([transactionKey(draft),id,prior?.match.id]);
+   if(prior&&duplicateOverride.current!==key){
+    duplicateOverride.current=null;
+    setOperation({error:true,text:'ما اتحفظتش العملية: فيه حركة مشابهة بنفس المبلغ والعملة بتاريخ '+prior.match.occurred_on+'. راجعها الأول. لو متأكد إنها دفعة مختلفة، أكّد ده وبعدين اضغط حفظ.',confirmDistinct:()=>{duplicateOverride.current=key;setOperation({text:'تمام، اضغط حفظ لو دي دفعة مختلفة فعلًا.'})}});
+    return;
+   }
+   duplicateOverride.current=null;
+   const {data,error}=await supabase.from('transactions').insert({...draft,id}).select('id').single();
+   if(error){setOperation({error:true,text:error.code==='23505'?'ما اتحفظتش العملية: نفس المعاملة اتحفظت بالفعل. راجع سجل الحركات.':'تعذّر الحفظ: '+error.message});return}
    let receiptFailed=false;
    if(hasReceipt){try{await putReceipt(userId,data.id,receipt)}catch{receiptFailed=true}}
    const savedMonth=occurredOn.slice(0,7);
@@ -329,7 +354,7 @@ export default function Home(){
   <div className="plan-tabs" aria-label="التخطيط">{planTabs.map(([id,label,icon])=><button className="btn secondary" type="button" key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><UiIcon name={icon}/>{label}</button>)}</div>
  </nav>
  {(tab==='overview'||tab==='history'||tab==='analytics')&&<div className="view-controls"><label className="month-label">الشهر<input aria-label="اختر الشهر" type="month" value={month} onChange={e=>chooseMonth(e.target.value)}/></label>{tab!=='history'&&<CurrencyPicker value={displayCurrency} onChange={setDisplayCurrency}/>}</div>}
- {operation&&<div className={'notice '+(operation.error?'notice-error':'')} role={operation.error?'alert':'status'}>{operation.text}<button className="quiet" aria-label="إغلاق التنبيه" onClick={()=>setOperation(null)}>×</button></div>}
+ {operation&&<div className={'notice '+(operation.error?'notice-error':'')} role={operation.error?'alert':'status'}>{operation.text}{operation.confirmDistinct&&<button type="button" className="btn secondary" onClick={operation.confirmDistinct}>دي دفعة مختلفة</button>}<button className="quiet" aria-label="إغلاق التنبيه" onClick={()=>setOperation(null)}>×</button></div>}
  {(tab==='commitments'||tab==='investments')&&<Portfolio key={userId+'/'+tab} userId={userId} kind={tab==='commitments'?'commitment':'investment'} currencies={currencies}/>}
  {(tab==='overview'||tab==='accounts')&&<section className="panel" aria-labelledby="accounts-heading">
   <div className="section-heading"><div><h2 id="accounts-heading">الحسابات والأرصدة</h2><p className="muted">رصيدك في البنك والكاش، منفصل عن صافي الشهر.</p></div>
@@ -387,7 +412,7 @@ export default function Home(){
  <form className="form" onSubmit={add}><label>نوع العملية<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value,account_id:'',payment_method:''})}>{Object.entries(kinds).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
  <label>{form.kind==='expense'&&form.category==='تحويل'?'المبلغ اللي اتخصم منك':'المبلغ'}<input type="number" dir="ltr" inputMode="decimal" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
  <label>العملة<select value={form.currency} onChange={e=>setForm({...form,currency:e.target.value,account_id:''})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
- {form.kind==='expense'&&<ReceiptScan onApply={applyReceipt}/>}
+ {form.kind==='expense'&&<ReceiptScan onApply={applyReceipt} onDateHint={date=>{receiptDateHint.current=date}}/>}
  <AccountPicker accounts={accounts} currency={form.currency} value={form.account_id} onChange={sourceChange} expense={form.kind==='expense'}/>
  {form.kind==='expense'&&chosenAccount&&!isCash(chosenAccount.name)&&!isCredit(chosenAccount.name)&&<details className="payment-details"><summary>تفاصيل طريقة الدفع (اختياري)</summary><label>نوع الدفع<select value={form.payment_method} onChange={e=>setForm(f=>({...f,payment_method:e.target.value}))}><option value="">مش محدد</option>{compatibleMethods.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label></details>}
  {form.kind!=='debt'&&form.account_id&&<label className="balance-checkbox"><span><input type="checkbox" name="included_in_opening" value="yes" key={form.account_id}/> الحركة دي اتحسبت بالفعل في الرصيد الافتتاحي</span></label>}
