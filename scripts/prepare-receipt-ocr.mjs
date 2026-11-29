@@ -11,3 +11,4 @@ for(const code of ['eng','ara']){
  if(!f)throw new Error('Missing receipt OCR language: '+code);
  copyFileSync(f,path.join(root,'lang',code+'.traineddata.gz'));
 }
+copyFileSync('node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs',root+'/pdf.worker.min.mjs');
