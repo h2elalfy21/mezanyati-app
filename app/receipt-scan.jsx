@@ -4,13 +4,14 @@ import {acceptReceipt,receiptError,receiptType} from './receipts';
 import {inferReceipt,paymentMethods} from '../lib/receipt-inference.mjs';
 
 const scanTypes=new Set(['image/jpeg','image/png','image/webp']);
-export function ReceiptScan({onApply}){
+export function ReceiptScan({onApply,onDateHint}){
  const [status,setStatus]=useState(''),[suggestion,setSuggestion]=useState(null);
  const seq=useRef(0),active=useRef(null);
  useEffect(()=>()=>{seq.current++;void active.current?.terminate().catch(()=>{})},[]);
  async function choose(e){
   const file=e.target.files?.[0];
   const job=++seq.current;
+  onDateHint?.(null);
   await active.current?.terminate().catch(()=>{});
   active.current=null;
   setSuggestion(null);setStatus('');
@@ -65,7 +66,7 @@ export function ReceiptScan({onApply}){
    }
    if(job!==seq.current)return;
    if(!result||!Object.values(result).some(x=>x!==null)){setStatus('القراءة مش واضحة. تقدر تكتب التفاصيل بنفسك وتحفظ الصورة.');return}
-   setSuggestion(result);setStatus('');
+   setSuggestion(result);setStatus('');onDateHint?.(result.details?.date??null);
    if(result.amount!=null)onApply(result,true);
   }catch{if(job===seq.current)setStatus('تعذّرت قراءة الصورة. تقدر تكتب التفاصيل بنفسك وتحفظ المرفق.')}
   finally{bitmap?.close();if(render){render.width=1;render.height=1}if(active.current===worker)active.current=null;await worker?.terminate().catch(()=>{})}
