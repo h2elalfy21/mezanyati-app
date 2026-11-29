@@ -13,7 +13,7 @@ const currencies=Object.fromEntries(currencyCodes.map(code=>[code,currencyLabels
 const kinds={expense:'مصروف',income:'دخل',debt:'دين / التزام'};
 const categories=['راتب','طعام','إيجار','مواصلات','فواتير','أسرة مصر','تحويل','سفر','كريدت كارد','مدخرات','تسوق','أخرى'];
 const dateToday=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Dubai'});
-const freshForm=(month)=>({kind:'expense',amount:'',currency:'AED',category:'طعام',note:'',account_id:'',payment_method:'',occurred_on:dateToday().startsWith(month)?dateToday():month+'-01'});
+const freshForm=(month)=>({kind:'expense',amount:'',currency:'AED',category:'طعام',note:'',account_id:'',payment_method:'',recipient_amount:'',recipient_currency:'EGP',occurred_on:dateToday().startsWith(month)?dateToday():month+'-01'});
 const money=(n,c)=>new Intl.NumberFormat('ar-AE',{style:'currency',currency:c,maximumFractionDigits:2}).format(n);
 const dateLabel=(day)=>day?new Intl.DateTimeFormat('ar-AE',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z')):'—';
 const monthLabel=(month)=>new Intl.DateTimeFormat('ar-AE',{year:'numeric',month:'long',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z'));
@@ -135,7 +135,7 @@ export default function Home(){
  const chosenAccount=accountOptions.find(a=>a.id===form.account_id);
  const compatibleMethods=Object.entries(paymentMethods).filter(([id])=>!['cash','credit'].includes(id));
  function sourceChange(a){setForm(f=>({...f,account_id:a.id,payment_method:isCash(a.name)?'cash':isCredit(a.name)?'credit':['debit','card','wallet','transfer'].includes(f.payment_method)?f.payment_method:''}))}
- function applyReceipt(s){setForm(f=>({...f,category:s.category||f.category,amount:s.amount!==null?String(s.amount):f.amount,currency:s.amount!==null&&s.currency?s.currency:f.currency,payment_method:s.payment||f.payment_method,account_id:''}))}
+ function applyReceipt(s){setForm(f=>({...f,category:s.category||f.category,amount:s.amount!==null?String(s.amount):f.amount,currency:s.amount!==null&&s.currency?s.currency:f.currency,payment_method:s.payment||f.payment_method,recipient_amount:s.recipientAmount?String(s.recipientAmount):f.recipient_amount,recipient_currency:s.recipientCurrency||f.recipient_currency,account_id:''}))}
  const accountName=new Map(accounts.map(x=>[x.id,x.name]));
  const requestKey=userId?userId+'/'+month+'/'+revision:null;
  const active=requestKey && snapshot?.key===requestKey?snapshot:null;
@@ -273,13 +273,16 @@ export default function Home(){
   if(!accountsReady||!accountOptions.some(a=>a.id===accountId)){
    setOperation({error:true,text:'اختار الحساب أو الكاش قبل الحفظ.'});return
   }
+  const recipient=String(fields.get('recipient_amount')??'').trim(), recipientCurrency=String(fields.get('recipient_currency')??'');
+  if(recipient&&(!Number.isFinite(Number(recipient))||Number(recipient)<=0||!Object.hasOwn(currencies,recipientCurrency))){setOperation({error:true,text:'راجع مبلغ الاستلام وعملته.'});return}
+  const note=recipient&&form.kind==='expense'&&form.category==='تحويل'?['مبلغ المستلم: '+Number(recipient).toFixed(2)+' '+recipientCurrency,form.note.trim()].filter(Boolean).join(' · ').slice(0,300):form.note;
   const selectedSource=accountOptions.find(a=>a.id===accountId);
   const paymentMethod=isCash(selectedSource?.name)?'cash':isCredit(selectedSource?.name)?'credit':['debit','card','wallet','transfer'].includes(form.payment_method)?form.payment_method:null;
   const receipt=fields.get('receipt'),hasReceipt=receipt&&typeof receipt==='object'&&Boolean(receipt.name);
   if(hasReceipt){const issue=receiptError(receipt);if(issue){setOperation({error:true,text:issue});return}}
   savePending.current=true;setSaving(true);setOperation(null);
   try{
-   const {data,error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note:form.note,occurred_on:occurredOn,...(form.kind==='expense'&&paymentMethod?{payment_method:paymentMethod}:{}),...(accountId?{account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'}:{})}).select('id').single();
+   const {data,error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note,occurred_on:occurredOn,...(form.kind==='expense'&&paymentMethod?{payment_method:paymentMethod}:{}),...(accountId?{account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'}:{})}).select('id').single();
    if(error){setOperation({error:true,text:'تعذّر الحفظ: '+error.message});return}
    let receiptFailed=false;
    if(hasReceipt){try{await putReceipt(userId,data.id,receipt)}catch{receiptFailed=true}}
@@ -377,7 +380,7 @@ export default function Home(){
  </div>}</section>)}
  {tab==='add'&&<section className="panel"><div className="section-heading"><div><h2>عملية مالية جديدة</h2><p className="muted">تسجيل في الميزانية فقط، بدون تحويل أو دفع.</p></div></div>
  <form className="form" onSubmit={add}><label>نوع العملية<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value,account_id:'',payment_method:''})}>{Object.entries(kinds).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
- <label>المبلغ<input type="number" dir="ltr" inputMode="decimal" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
+ <label>{form.kind==='expense'&&form.category==='تحويل'?'المبلغ اللي اتخصم منك':'المبلغ'}<input type="number" dir="ltr" inputMode="decimal" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
  <label>العملة<select value={form.currency} onChange={e=>setForm({...form,currency:e.target.value,account_id:''})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
  {form.kind==='expense'&&<ReceiptScan onApply={applyReceipt}/>}
  <AccountPicker accounts={accounts} currency={form.currency} value={form.account_id} onChange={sourceChange} expense={form.kind==='expense'}/>
@@ -386,6 +389,7 @@ export default function Home(){
  {accountsReady&&!accountOptions.length&&<p className="muted">مفيش حساب بـ{currencies[form.currency]}. لو المبلغ اتخصم بعملة تانية، اكتب المبلغ اللي اتخصم فعلًا واختار عملته. لو دفعت كاش بنفس العملة، أضف حساب كاش بالعملة دي. <button type="button" className="quiet" onClick={()=>{setAccountForm({...accountDefaults,currency:form.currency});navigate('accounts')}}>فتح الحسابات</button></p>}
  {form.kind==='debt'&&<p className="muted">تسجيل الدين لا يغيّر رصيد الحساب. سجّل السداد كمصروف عند الدفع.</p>}
  <label>التصنيف<select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{categories.map(x=><option key={x}>{x}</option>)}</select></label>
+ {form.kind==='expense'&&form.category==='تحويل'&&<><label>المبلغ عند المستلم (اختياري)<input type="number" dir="ltr" min="0.01" step="0.01" inputMode="decimal" name="recipient_amount" value={form.recipient_amount} onChange={e=>setForm(f=>({...f,recipient_amount:e.target.value}))}/></label><label>عملة الاستلام<select name="recipient_currency" value={form.recipient_currency} onChange={e=>setForm(f=>({...f,recipient_currency:e.target.value}))}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label><p className="muted payment-source-hint">مبلغ الاستلام يظهر كتفصيل، مش كدخل ولا خصم إضافي على حسابك.</p></>}
  <label>التاريخ<input type="date" name="occurred_on" value={form.occurred_on} onChange={e=>setForm({...form,occurred_on:e.target.value})} required/></label>
   <label>ملاحظة<input value={form.note} maxLength={300} onChange={e=>setForm({...form,note:e.target.value})} placeholder="وصف اختياري"/></label><div className="form-actions"><button className="btn" disabled={saving||!accountsReady||!accountOptions.length}>{saving?'جارٍ الحفظ…':'حفظ العملية'}</button><button className="btn secondary" type="button" disabled={saving} onClick={()=>navigate('history')}>إلغاء</button></div></form></section>}
  {tab==='history'&&!readiness&&visible.length>0&&<HistoryPrintReport month={month} rows={visible} filters={filters}/>}
