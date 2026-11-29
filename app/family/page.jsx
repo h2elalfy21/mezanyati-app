@@ -1,0 +1,139 @@
+'use client'
+import {useEffect,useRef,useState} from 'react';
+import {supabase} from '../../lib/supabase';
+
+const columns='id,owner_id,member_id,label,accepted_at,revoked_at,invite_expires';
+const entryColumns='id,kind,amount,currency,occurred_on,description,receipt_type';
+const allowed=['application/pdf','image/jpeg','image/png','image/webp'];
+const symbols=['EGP','AED','SAR','USD'];
+const dateKey=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
+const readBase64=file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
+const cents=v=>Math.round(Number(v)*100);
+const money=v=>(v/100).toLocaleString('ar-EG',{maximumFractionDigits:2});
+function fail(x){if(x.error)throw x.error;return x.data;}
+export default function Family(){
+ const [user,setUser]=useState(undefined),[spaces,setSpaces]=useState([]),[active,setActive]=useState(''),[rows,setRows]=useState([]),[loaded,setLoaded]=useState(''),[ready,setReady]=useState(null);
+ const [code,setCode]=useState(''),[invite,setInvite]=useState(''),[signup,setSignup]=useState(false),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+ const serial=useRef(0);
+ useEffect(()=>{
+  setCode(new URLSearchParams(location.hash.slice(1)).get('invite')||sessionStorage.getItem('family-invite')||'');
+  if(!supabase){setUser(null);return;}
+  let mounted=true;
+  supabase.auth.getSession().then(({data})=>{if(mounted)setUser(data.session?.user?.id||null)});
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{if(mounted)setUser(s?.user?.id||null)});
+  return ()=>{mounted=false;subscription.unsubscribe()};
+ },[]);
+ async function list(preferred){
+  const list=fail(await supabase.from('family_spaces').select(columns).order('created_at'));
+  setSpaces(list);setActive(current=>preferred|| (list.some(x=>x.id===current)?current:(list[0]?.id||'')));
+ }
+ useEffect(()=>{
+  let mounted=true;
+  setReady(null);setSpaces([]);setActive('');setLoaded('');setRows([]);setInvite('');
+  if(user)supabase.from('family_spaces').select(columns).order('created_at').then(result=>{
+   if(!mounted)return;
+   if(result.error){setMsg('قسم العيلة لسه مش متاح. جرّب بعد تفعيله.');return;}
+   setSpaces(result.data);setActive(result.data[0]?.id||'');setReady(user);
+  });
+  return ()=>{mounted=false};
+ },[user]);
+ async function refresh(id){
+  const request=++serial.current;
+  const all=[];
+  try{
+   for(let start=0;;start+=500){
+    const page=fail(await supabase.from('family_entries').select(entryColumns).eq('space_id',id).order('occurred_on',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).range(start,start+499));
+    if(serial.current!==request)return;
+    all.push(...page);if(page.length<500)break;
+   }
+   setRows(all);setLoaded(id);
+  }catch{if(serial.current===request){setLoaded('');setMsg('مقدرناش نحمّل الحركات. جرّب تحدّث الصفحة.');}}
+ }
+ useEffect(()=>{setLoaded('');if(user&&active)void refresh(active);return ()=>{serial.current++}},[user,active]);
+ async function act(e,task,fallback){e?.preventDefault();if(busy)return;setBusy(true);setMsg('');try{await task()}catch{setMsg(fallback)}finally{setBusy(false)}}
+ const space=spaces.find(x=>x.id===active),owner=space?.owner_id===user,member=space?.member_id===user;
+ const shown=loaded===active?rows:[];
+ const visible=!!space?.accepted_at && (member || (owner&&!space.revoked_at));
+ const totals=shown.reduce((out,row)=>{
+  const v=out[row.currency]??={allowance:0,expense:0};v[row.kind]+=cents(row.amount);return out;
+ },{});
+ async function auth(e){
+  const f=new FormData(e.currentTarget);
+  return act(e,async()=>{
+    if(code)sessionStorage.setItem('family-invite',code);
+    const credentials={email:String(f.get('email')).trim(),password:String(f.get('password'))};
+    if(signup){const result=fail(await supabase.auth.signUp({...credentials,options:{emailRedirectTo:location.origin+'/family'}}));if(!result.session)setMsg('أكد بريدك من الرسالة، وبعدها ارجع لنفس رابط الدعوة وسجّل الدخول.');}
+    else fail(await supabase.auth.signInWithPassword(credentials));
+  },'التسجيل ما تمش. راجع البريد وكلمة السر وتأكيد البريد.');
+ }
+ async function newInvite(e){
+  const el=e.currentTarget,f=new FormData(el);
+  await act(e,async()=>{
+   const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
+   const id=fail(await supabase.rpc('family_invite',{p_label:f.get('label'),p_email:f.get('email'),p_code:token}));
+   setInvite(location.origin+'/family#invite='+token);el.reset();
+   await list(id);
+  },'الدعوة ما اتعملتش. استخدم بريد مختلف عن بريد حسابك.');
+ }
+ async function accept(e){
+  await act(e,async()=>{
+   const id=fail(await supabase.rpc('family_accept',{p_code:code.trim()}));
+   setCode('');sessionStorage.removeItem('family-invite');history.replaceState(null,'',location.pathname);
+   await list(id);setMsg('تم قبول الدعوة.');
+  },'الدعوة مش صالحة للحساب ده. تأكدي من البريد المدعو وإنه متأكد، أو اطلبي دعوة جديدة.');
+ }
+ async function add(e){
+  const el=e.currentTarget,f=new FormData(el),id=active,isOwner=owner,attachment=f.get('receipt');
+  await act(e,async()=>{
+   let receipt=null, mime=null;
+   if(!isOwner&&attachment?.size){
+    if(attachment.size>4194304||!allowed.includes(attachment.type)){setMsg('ارفق PDF أو صورة JPG أو PNG أو WebP لحد ٤ ميجا.');return;}
+    receipt=await readBase64(attachment);mime=attachment.type;
+   }
+   fail(await supabase.from('family_entries').insert({
+    space_id:id,kind:isOwner?'allowance':'expense',amount:String(f.get('amount')),currency:f.get('currency'),
+    occurred_on:f.get('date'),description:String(f.get('description')).trim(),receipt_data:receipt,receipt_type:mime
+   }));
+   el.reset();await refresh(id);setMsg('اتسجلت.');
+  },'الحركة ما اتحفظتش. جرّب تاني.');
+ }
+ async function download(rowId){
+  await act(null,async()=>{
+   const item=fail(await supabase.from('family_entries').select('receipt_data,receipt_type').eq('id',rowId).eq('space_id',active).single());
+   if(!item.receipt_data||!allowed.includes(item.receipt_type))throw Error('Missing attachment');
+   const bytes=Uint8Array.from(atob(item.receipt_data),c=>c.charCodeAt(0));
+   const blob=new Blob([bytes],{type:item.receipt_type});
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='receipt.'+({'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[blob.type]||'bin');
+   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  },'الفاتورة مش متاحة للحساب ده أو الرابط اتقفل.');
+ }
+ async function revoke(){
+  if(!confirm(owner?'تلغي الدعوة أو توقف متابعتك؟ البيانات بتفضل عند صاحبة الحساب.':'توقفي مشاركة الحركات والفواتير؟ هتفضل بياناتك متاحة ليكي.'))return;
+  await act(null,async()=>{fail(await supabase.rpc('family_revoke',{p_id:active}));setInvite('');setRows([]);setLoaded('');await list();if(member)await refresh(active);setMsg('اتوقفت المشاركة.');},'ملحقناش نوقف المشاركة. جرّب تاني.');
+ }
+ return <main dir="rtl" className="family-page">
+  <header><a href="/">ميزانيتي</a><h1>مصروف العيلة</h1><p>مصروف وفواتير كل واحدة في سجل منفصل عن ميزانيتك الشخصية.</p></header>
+  {msg&&<p role="status" className="family-status">{msg}</p>}
+  {user===undefined?<p>جاري التحميل…</p>:!user? <section className="panel"><h2>{signup?'حساب جديد':'تسجيل الدخول'}</h2>
+  {code&&<p>استخدمي نفس الإيميل اللي اتبعتت له الدعوة. المشاركة مش هتبدأ إلا بعد موافقتك.</p>}
+  {supabase?<form onSubmit={auth}><label>البريد الإلكتروني<input required name="email" type="email" autoComplete="email"/></label><label>كلمة السر<input required name="password" type="password" autoComplete={signup?'new-password':'current-password'} minLength={signup?8:1}/></label><button disabled={busy}>{signup?'إنشاء الحساب':'دخول'}</button><button type="button" className="ghost" onClick={()=>setSignup(x=>!x)}>{signup?'عندي حساب':'إنشاء حساب جديد'}</button></form>:<p>تسجيل الدخول مش متاح حاليًا.</p>}</section>:<>
+  <button type="button" className="ghost" disabled={busy} onClick={()=>act(null,async()=>{await supabase.auth.signOut();setRows([]);setSpaces([])},'الخروج ما تمش.')}>تسجيل خروج</button>
+  {ready===user&&<>
+   {code&&<section className="panel"><h2>دعوة متابعة المصروف</h2><p>بقبول الدعوة، صاحب الدعوة هيشوف حركات وفواتير السجل ده فقط، من غير ما يعدّل مصروفاتك. تقدري توقفي المشاركة في أي وقت من هنا.</p><form onSubmit={accept}><button disabled={busy}>أوافق وأقبل الدعوة</button><button type="button" className="ghost" onClick={()=>{setCode('');sessionStorage.removeItem('family-invite');history.replaceState(null,'',location.pathname)}}>مش دلوقتي</button></form></section>}
+   {spaces.length>0&&<section className="panel"><label>اختار سجل المصروف<select value={active} onChange={e=>setActive(e.target.value)}>{spaces.map(s=><option key={s.id} value={s.id}>{s.label} {s.revoked_at?'· المشاركة متوقفة':!s.accepted_at?'· في انتظار القبول':''}</option>)}</select></label>
+    {space&&!space.revoked_at&&<button type="button" className="ghost" disabled={busy} onClick={revoke}>{owner&&!space.accepted_at?'إلغاء الدعوة':'وقف المشاركة'}</button>}
+    {visible&&<>
+     {loaded===active?<div className="family-totals">{Object.entries(totals).map(([c,v])=><p key={c}><b>{c}</b> · وصل {money(v.allowance)} · اتصرف {money(v.expense)} · باقي {money(v.allowance-v.expense)}</p>)}</div>:<p>جاري تحميل الحركات…</p>}
+     <form key={active} onSubmit={add}><h3>{owner?'تسجيل مصروف وصل لها':'إضافة مصروف'}</h3><label>البيان<input required name="description" maxLength={300}/></label><div className="family-grid"><label>المبلغ<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>العملة<select name="currency" defaultValue="EGP">{symbols.map(c=><option key={c}>{c}</option>)}</select></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
+     {!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button disabled={busy}>تسجيل</button></form>
+     {loaded===active&&<ul className="family-history">{shown.map(r=><li key={r.id}><span><b>{r.description}</b><small>{r.occurred_on} · {r.kind==='allowance'?'مصروف وصل':'مصروف اتدفع'}</small></span><span>{money(cents(r.amount))} {r.currency}{r.receipt_type&&<button type="button" className="ghost" disabled={busy} onClick={()=>download(r.id)}>الفاتورة</button>}</span></li>)}{!shown.length&&<li>لسه مفيش حركات.</li>}</ul>}
+    </>}
+   </section>}
+   <details className="panel" open={!spaces.length&&!code?true:undefined}><summary>دعوة واحدة من العيلة</summary><p>اعملي دعوة منفصلة لكل واحدة باستخدام بريدها. الرابط صالح ٧ أيام ويشتغل مع البريد ده بس، ومش بيتبعت تلقائي.</p>
+    <form onSubmit={newInvite}><label>اسم السجل<input required name="label" maxLength={80}/></label><label>بريد المدعوة<input required name="email" type="email" maxLength={254}/></label><button disabled={busy}>إنشاء رابط الدعوة</button></form>
+    {invite&&<div><label>رابط الدعوة<input dir="ltr" value={invite} readOnly onFocus={e=>e.target.select()}/></label><button type="button" className="ghost" onClick={async()=>{try{await navigator.clipboard.writeText(invite);setMsg('الرابط اتنسخ.')}catch{setMsg('انسخ الرابط من الخانة.')}}}>نسخ الرابط</button></div>}
+   </details>
+  </>}
+  </>}
+ </main>
+}
