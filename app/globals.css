@@ -169,3 +169,12 @@ html[data-theme=light] .history-clock{color:var(--heading-ink)}
 html[data-theme=light] .account-art{background:#deedf9;color:#164f7d}
 html[data-theme=light] .account-art-dib{background:#dff1e9;color:#176044}
 @media print{html[data-theme=light] body:has(.export-print-report){background:#fff}}
+
+.funding-total{margin:10px 0 12px}.funding-total strong{font-size:1.4rem}
+.funding>.muted,.ledger-caption,.compare-price .muted{font-size:.84rem}.analytics-grid{margin-top:12px}
+.funding .figures .figure strong{font-size:clamp(.77rem,3.7vw,1.12rem)}
+.budget-guide{margin-top:12px}.budget-guide li+li{margin-top:.55rem}.budget-guide ol{padding-inline-start:1.25rem}
+.compare-price{padding:.8rem;background:var(--field);border:1px solid var(--line);border-radius:12px}.compare-price h3,.compare-price p{margin:.25rem 0}.compare-price .form{grid-template-columns:1fr 1fr;margin-top:9px}
+.receipt-row,.receipt-field{grid-column:1/-1;min-width:0}.receipt-open{padding:4px 2px;min-height:33px;font-size:.83rem}
+.receipt-panel{padding:.65rem .7rem;border-radius:10px;border:1px solid var(--line);background:var(--field)}.receipt-panel p{margin:5px 0}
+.receipt-tools{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}.receipt-tools label{flex:1 1 200px}.receipt-field span{font-size:.8rem}
