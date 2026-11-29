@@ -8,11 +8,12 @@ const currencies={AED:'الدرهم الإماراتي',EGP:'الجنيه الم
 const kinds={expense:'مصروف',income:'دخل',debt:'دين / التزام'};
 const categories=['راتب','طعام','إيجار','مواصلات','فواتير','أسرة مصر','تحويل','سفر','كريدت كارد','مدخرات','تسوق','أخرى'];
 const dateToday=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Dubai'});
-const freshForm=(month)=>({kind:'expense',amount:'',currency:'AED',category:'طعام',note:'',occurred_on:dateToday().startsWith(month)?dateToday():month+'-01'});
+const freshForm=(month)=>({kind:'expense',amount:'',currency:'AED',category:'طعام',note:'',account_id:'',occurred_on:dateToday().startsWith(month)?dateToday():month+'-01'});
 const money=(n,c)=>new Intl.NumberFormat('ar-AE',{style:'currency',currency:c,maximumFractionDigits:2}).format(n);
 const dateLabel=(day)=>day?new Intl.DateTimeFormat('ar-AE',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z')):'—';
 const monthLabel=(month)=>new Intl.DateTimeFormat('ar-AE',{year:'numeric',month:'long',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z'));
-const filterDefaults={currency:'',kind:'',category:'',date:''};
+const filterDefaults={currency:'',kind:'',category:'',date:'',account:''};
+const accountDefaults={name:'',currency:'AED',opening:''};
 function Figure({label,value,currency,tone}){
  return <div className="figure"><span>{label}</span><strong className={tone}><bdi>{money(value,currency)}</bdi></strong></div>;
 }
@@ -53,7 +54,7 @@ function CurrencyAnalytics({currency,analytics}){
 }
 
 function HistoryPrintReport({month,rows,filters}){
- const criteria=[currencies[filters.currency],kinds[filters.kind],filters.category,filters.date].filter(Boolean);
+ const criteria=[currencies[filters.currency],kinds[filters.kind],filters.category,filters.date,filters.account&&'حساب محدد'].filter(Boolean);
  const number=new Intl.NumberFormat('ar-AE',{maximumFractionDigits:2});
  return <section className="export-print-report" dir="rtl">
   <header><h1>ميزانيتي | سجل العمليات</h1><p>{monthLabel(month)} · {rows.length} عملية</p>
@@ -72,6 +73,12 @@ export default function Home(){
  const [filters,setFilters]=useState(filterDefaults);
  const [snapshot,setSnapshot]=useState(null);
  const userId=session?.user?.id;
+ const [accountState,setAccountState]=useState(null),[accountForm,setAccountForm]=useState(accountDefaults);
+ const accountPending=useRef(false);
+ const accountsReady=accountState?.userId===userId&&accountState?.status==='ready';
+ const accounts=accountsReady?accountState.rows:[];
+ const accountOptions=accounts.filter(a=>a.currency===form.currency);
+ const accountName=new Map(accounts.map(x=>[x.id,x.name]));
  const requestKey=userId?userId+'/'+month+'/'+revision:null;
  const active=requestKey && snapshot?.key===requestKey?snapshot:null;
  const items=active?.status==='ready'?active.rows:[];
@@ -118,8 +125,21 @@ export default function Home(){
   })();
   return()=>{alive=false;abort.abort()};
  },[requestKey,userId,month]);
+ useEffect(()=>{
+  if(!userId)return;
+  let alive=true;
+  const abort=new AbortController();
+  (async()=>{
+   try{
+    const {data,error}=await supabase.rpc('budget_account_balances').abortSignal(abort.signal);
+    if(error)throw error;
+    if(alive)setAccountState({userId,status:'ready',rows:data??[]});
+   }catch{if(alive)setAccountState({userId,status:'error'})}
+  })();
+  return()=>{alive=false;abort.abort()};
+ },[userId,revision]);
  const totals=useMemo(()=>monthlySummary(items),[items]);
- const visible=useMemo(()=>chronologicalHistory(filterHistory(items,filters)),[items,filters]);
+ const visible=useMemo(()=>chronologicalHistory(filterHistory(items,filters).filter(x=>!filters.account||x.account_id===filters.account)).map(x=>({...x,accountName:accountName.get(x.account_id)})),[items,filters,accountState]);
  const days=useMemo(()=>groupHistory(visible),[visible]);
  const choices=useMemo(()=>Array.from(new Set(items.map(x=>x.category).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'ar')),[items]);
  const analytics=useMemo(()=>monthlyAnalytics(items,month),[items,month]);
@@ -158,13 +178,36 @@ export default function Home(){
   }catch{setAuthNotice({error:true,text:'تعذّر الاتصال. حاول مرة أخرى.'})}
   finally{setPendingAuth(false)}
  }
+ async function addAccount(event){
+  event.preventDefault();if(!userId||accountPending.current||!accountsReady)return;
+  const fields=new FormData(event.currentTarget);
+  const name=String(fields.get('account_name')||'').trim(),currency=String(fields.get('account_currency')||'');
+  const opening=String(fields.get('opening_balance')??'').trim(),balance=Number(opening);
+  if(!name||!currencies[currency]||opening===''||!Number.isFinite(balance)||Math.abs(balance)>999999999999.99){
+   setOperation({error:true,text:'راجع اسم الحساب والعملة والرصيد.'});return
+  }
+  accountPending.current=true;setSaving(true);setOperation(null);
+  try{
+   const {error}=await supabase.from('budget_accounts').insert({user_id:userId,name,currency,opening_balance:balance});
+   if(error){setOperation({error:true,text:error.code==='23505'?'الحساب ده متسجل بنفس الاسم والعملة.':'تعذّر حفظ الحساب. حاول مرة أخرى.'});return}
+   setAccountForm(accountDefaults);refresh();setOperation({text:'تم حفظ الحساب ورصيده الحالي.'});
+  }catch{setOperation({error:true,text:'تعذّر التحقق من الحفظ. راجع الحسابات قبل المحاولة مرة أخرى.'})}
+  finally{accountPending.current=false;setSaving(false)}
+ }
  async function add(event){
   event.preventDefault();if(!session||savePending.current)return;
+  const fields=new FormData(event.currentTarget);
+  const occurredOn=String(fields.get('occurred_on')||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(occurredOn)){setOperation({error:true,text:'اختر تاريخًا صالحًا.'});return}
+  const accountId=form.kind==='debt'?null:String(fields.get('account_id')||'');
+  if(form.kind!=='debt'&&(!accountsReady||!accountOptions.some(a=>a.id===accountId))){
+   setOperation({error:true,text:'اختار الحساب أو الكاش قبل الحفظ.'});return
+  }
   savePending.current=true;setSaving(true);setOperation(null);
   try{
-   const {error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note:form.note,occurred_on:form.occurred_on});
+   const {error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note:form.note,occurred_on:occurredOn,...(accountId?{account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'}:{})});
    if(error){setOperation({error:true,text:'تعذّر الحفظ: '+error.message});return}
-   const savedMonth=form.occurred_on.slice(0,7);
+   const savedMonth=occurredOn.slice(0,7);
    chooseMonth(savedMonth);setForm(freshForm(savedMonth));refresh();setTab('history');setOperation({text:'تم حفظ العملية.'});
   }catch{setOperation({error:true,text:'تعذّر التحقق من الحفظ. راجع السجل قبل المحاولة مرة أخرى.'})}
   finally{savePending.current=false;setSaving(false)}
@@ -183,7 +226,7 @@ export default function Home(){
   setOperation(null);setAuthNotice(null);
   const {error}=await supabase.auth.signOut().catch(()=>({error:true}));
   if(error){setOperation({error:true,text:'تعذّر تسجيل الخروج. حاول مرة أخرى.'});return}
-  setSnapshot(null);setFilters(filterDefaults);setTab('overview');setPassword('');setForm(freshForm(month));setOperation(null);
+  setSnapshot(null);setAccountState(null);setAccountForm(accountDefaults);setFilters(filterDefaults);setTab('overview');setPassword('');setForm(freshForm(month));setOperation(null);
  }
  if(!supabase)return <main className="auth panel"><h1>ميزانيتي</h1><p>إعدادات الاتصال بقاعدة البيانات غير متوفرة في بيئة النشر.</p></main>;
  if(loading)return <main className="auth panel" role="status">جارٍ التحقق من تسجيل الدخول…</main>;
@@ -195,8 +238,21 @@ export default function Home(){
  return <main className="wrap">
  <header className="masthead"><div className="brand"><span className="brand-mark" aria-hidden="true">م</span><div><strong>ميزانيتي</strong><div className="muted">الميزانية الشخصية</div></div></div><button className="btn secondary" onClick={signOut}>تسجيل الخروج</button></header>
  <section className="hero"><div><div className="eyebrow hero-kicker"><span aria-hidden="true"/> لوحة المتابعة الشهرية</div><h1>{monthLabel(month)}</h1><p className="muted">الدخل والمصروفات والديون، بكل عملة على حدة.</p></div><label className="month-label">اختر الشهر<input aria-label="اختر الشهر" type="month" value={month} onChange={e=>chooseMonth(e.target.value)}/></label></section>
- <nav className="tabs" aria-label="أقسام ميزانيتي">{[['overview','الملخص'],['history','سجل العمليات'],['add','إضافة عملية']].map(([id,label])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>id==='add'?startForm():navigate(id)}>{label}</button>)}</nav>
+ <nav className="tabs" aria-label="أقسام ميزانيتي">{[['overview','الملخص'],['history','سجل العمليات'],['accounts','الحسابات والأرصدة'],['add','إضافة عملية']].map(([id,label])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>id==='add'?startForm():navigate(id)}>{label}</button>)}</nav>
  {operation&&<div className={'notice '+(operation.error?'notice-error':'')} role={operation.error?'alert':'status'}>{operation.text}<button className="quiet" aria-label="إغلاق التنبيه" onClick={()=>setOperation(null)}>×</button></div>}
+ {(tab==='overview'||tab==='accounts')&&<section className="panel" aria-labelledby="accounts-heading">
+  <div className="section-heading"><div><h2 id="accounts-heading">الحسابات والأرصدة</h2><p className="muted">رصيدك في البنك والكاش، منفصل عن صافي الشهر.</p></div>
+  {tab==='overview'&&<button className="btn secondary" onClick={()=>navigate('accounts')}>إدارة الحسابات</button>}</div>
+  {!accountsReady?<p role={accountState?.status==='error'?'alert':'status'} className="muted">{accountState?.status==='error'?'الأرصدة غير متاحة حاليًا.':'جارٍ تحميل الأرصدة…'} {accountState?.status==='error'&&<button className="quiet" onClick={refresh}>إعادة المحاولة</button>}</p>:<>
+   {accounts.length?<><div className="figures">{Object.keys(currencies).filter(c=>accounts.some(a=>a.currency===c)).map(c=><Figure key={c} label={'المتاح · '+c} currency={c} value={accounts.filter(a=>a.currency===c).reduce((n,a)=>n+Math.round(Number(a.balance)*100),0)/100}/>)}</div>
+   <ul className="history">{accounts.map(a=><li key={a.id}><div className="history-main"><strong>{a.name}</strong><span className="tag"><bdi>{a.currency}</bdi></span></div><strong className={Number(a.balance)<0?'tone-out':''}><bdi>{money(Number(a.balance),a.currency)}</bdi></strong></li>)}</ul></>:<p className="muted">مفيش حسابات مسجّلة لسه. أضف حساب بنكي أو الكاش.</p>}
+   {tab==='accounts'&&<><p className="muted">اكتب الرصيد المتاح الآن بعد المصاريف اللي اتخصمت بالفعل. العمليات القديمة تفضل زي ما هي ومش بتتخصم تاني. اختار نفس العملة عند تسجيل الحركة.</p>
+   <form className="form" onSubmit={addAccount}><label>اسم الحساب<input name="account_name" autoComplete="off" maxLength={50} required placeholder="مثال: FAB أو DIB أو الكاش" value={accountForm.name} onChange={e=>setAccountForm({...accountForm,name:e.target.value})}/></label>
+   <label>عملة الحساب<select name="account_currency" value={accountForm.currency} onChange={e=>setAccountForm({...accountForm,currency:e.target.value})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+   <label>الرصيد الحالي<input name="opening_balance" type="number" dir="ltr" inputMode="decimal" step="0.01" min="-999999999999.99" max="999999999999.99" required value={accountForm.opening} onChange={e=>setAccountForm({...accountForm,opening:e.target.value})}/></label>
+   <div className="form-actions"><button className="btn" disabled={saving}>إضافة حساب</button></div></form></>}
+  </>}
+ </section>}
  {tab==='overview'&&(readiness||<>
  <div className="split">{Object.keys(currencies).map(c=><CurrencySummary key={c} currency={c} summary={totals[c]}/>)}</div>
 
@@ -212,6 +268,7 @@ export default function Home(){
  <div className="filters"><label>العملة<select value={filters.currency} onChange={e=>updateFilter('currency',e.target.value)}><option value="">الكل</option>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
  <label>النوع<select value={filters.kind} onChange={e=>updateFilter('kind',e.target.value)}><option value="">الكل</option>{Object.entries(kinds).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
  <label>التصنيف<select value={filters.category} onChange={e=>updateFilter('category',e.target.value)}><option value="">الكل</option>{choices.map(name=><option key={name}>{name}</option>)}</select></label>
+ <label>الحساب<select value={filters.account} onChange={e=>updateFilter('account',e.target.value)}><option value="">الكل</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select></label>
  <label>التاريخ<input type="date" value={filters.date} min={month+'-01'} max={monthBounds(month).last} onChange={e=>updateFilter('date',e.target.value)}/></label></div>
  {selectedCount>0&&<button className="quiet reset" onClick={()=>setFilters(filterDefaults)}>مسح الفلاتر</button>}
  <div className="history-export" role="group" aria-label="تصدير العمليات">
@@ -226,7 +283,7 @@ export default function Home(){
   <ul className="history">{rows.map(x=>{
    const clock=recordedTime(x);
    return <li key={x.id}>
-    <div className="history-main"><strong>{x.category||'بدون تصنيف'}</strong><div className="history-meta"><span className={'tag kind-'+rowKind(x)}>{kinds[rowKind(x)]||'غير مصنّف'}</span>{clock?<time className="history-clock" dateTime={x.created_at} aria-label={'وقت التسجيل بتوقيت دبي '+clock.label}><bdi>{clock.label}</bdi></time>:<span className="history-clock-unknown">بدون وقت</span>}</div>{x.note&&<p className="muted">{x.note}</p>}</div>
+    <div className="history-main"><strong>{x.category||'بدون تصنيف'}</strong><div className="history-meta"><span className={'tag kind-'+rowKind(x)}>{kinds[rowKind(x)]||'غير مصنّف'}</span>{x.accountName&&<span className="tag"><bdi>{x.accountName}</bdi></span>}{clock?<time className="history-clock" dateTime={x.created_at} aria-label={'وقت التسجيل بتوقيت دبي '+clock.label}><bdi>{clock.label}</bdi></time>:<span className="history-clock-unknown">بدون وقت</span>}</div>{x.note&&<p className="muted">{x.note}</p>}</div>
     <strong className={'amount '+(rowKind(x)==='income'?'tone-good':rowKind(x)==='expense'?'tone-out':'')}><bdi>{money(Number(x.amount),x.currency)}</bdi></strong>
     <button className="quiet trash" aria-label={'حذف عملية '+(x.category||'بدون تصنيف')} onClick={()=>remove(x.id)}>حذف</button>
    </li>;
@@ -234,12 +291,15 @@ export default function Home(){
  </section>)}
  </div>}</section>)}
  {tab==='add'&&<section className="panel"><div className="section-heading"><div><h2>عملية مالية جديدة</h2><p className="muted">تسجيل في الميزانية فقط، بدون تحويل أو دفع.</p></div></div>
- <form className="form" onSubmit={add}><label>نوع العملية<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value})}>{Object.entries(kinds).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+ <form className="form" onSubmit={add}><label>نوع العملية<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value,account_id:''})}>{Object.entries(kinds).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
  <label>المبلغ<input type="number" dir="ltr" inputMode="decimal" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
- <label>العملة<select value={form.currency} onChange={e=>setForm({...form,currency:e.target.value})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+ <label>العملة<select value={form.currency} onChange={e=>setForm({...form,currency:e.target.value,account_id:''})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+ {form.kind!=='debt'&&<><label>الحساب أو الكاش<select name="account_id" required value={form.account_id} onChange={e=>setForm({...form,account_id:e.target.value})}><option value="">اختر الحساب</option>{accountOptions.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+ {form.account_id&&<label><span><input type="checkbox" name="included_in_opening" value="yes" key={form.account_id}/> الحركة دي اتحسبت بالفعل في الرصيد الافتتاحي</span></label>}
+ {accountsReady&&!accountOptions.length&&<p className="muted">أضف حساب أو كاش بهذه العملة أولًا. <button type="button" className="quiet" onClick={()=>navigate('accounts')}>فتح الحسابات</button></p>}</>}
  <label>التصنيف<select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{categories.map(x=><option key={x}>{x}</option>)}</select></label>
- <label>التاريخ<input type="date" value={form.occurred_on} onChange={e=>setForm({...form,occurred_on:e.target.value})} required/></label>
- <label>ملاحظة<input value={form.note} maxLength={300} onChange={e=>setForm({...form,note:e.target.value})} placeholder="وصف اختياري"/></label><div className="form-actions"><button className="btn" disabled={saving}>{saving?'جارٍ الحفظ…':'حفظ العملية'}</button><button className="btn secondary" type="button" disabled={saving} onClick={()=>navigate('history')}>إلغاء</button></div></form></section>}
+ <label>التاريخ<input type="date" name="occurred_on" value={form.occurred_on} onChange={e=>setForm({...form,occurred_on:e.target.value})} required/></label>
+ <label>ملاحظة<input value={form.note} maxLength={300} onChange={e=>setForm({...form,note:e.target.value})} placeholder="وصف اختياري"/></label><div className="form-actions"><button className="btn" disabled={saving||(form.kind!=='debt'&&!accountsReady)}>{saving?'جارٍ الحفظ…':'حفظ العملية'}</button><button className="btn secondary" type="button" disabled={saving} onClick={()=>navigate('history')}>إلغاء</button></div></form></section>}
  {tab==='history'&&!readiness&&visible.length>0&&<HistoryPrintReport month={month} rows={visible} filters={filters}/>}
  <footer className="muted">ميزانيتي للتخطيط والمتابعة. التطبيق لا يحرّك أي أموال.</footer>
  </main>;
