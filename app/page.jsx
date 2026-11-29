@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
+import {Portfolio} from './portfolio';
 import {exportFields,exportHeaders,makeXlsx} from '../lib/exports.mjs';
 import {monthBounds,monthlySummary,monthlyAnalytics,filterHistory,rowKind,chronologicalHistory,groupHistory,recordedTime,currencyCodes} from '../lib/transactions.mjs';
 
@@ -250,19 +251,20 @@ export default function Home(){
  return <main className="wrap">
  <header className="masthead"><div className="brand"><span className="brand-mark" aria-hidden="true">م</span><div><strong>ميزانيتي</strong><div className="muted">الميزانية الشخصية</div></div></div><button className="btn secondary" onClick={signOut}>تسجيل الخروج</button></header>
  <section className="hero"><div><div className="eyebrow hero-kicker"><span aria-hidden="true"/> لوحة المتابعة الشهرية</div><h1>{monthLabel(month)}</h1><p className="muted">الدخل والمصروفات والديون، بكل عملة على حدة.</p></div><label className="month-label">اختر الشهر<input aria-label="اختر الشهر" type="month" value={month} onChange={e=>chooseMonth(e.target.value)}/></label></section>
- <nav className="tabs" aria-label="أقسام ميزانيتي">{[['overview','الملخص'],['history','سجل العمليات'],['accounts','الحسابات والأرصدة'],['add','إضافة عملية']].map(([id,label])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>id==='add'?startForm():navigate(id)}>{label}</button>)}</nav>
+ <nav className="tabs" aria-label="أقسام ميزانيتي">{[['overview','الملخص'],['history','سجل العمليات'],['accounts','الحسابات والأرصدة'],['commitments','الالتزامات'],['investments','الاستثمارات'],['add','إضافة عملية']].map(([id,label])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>id==='add'?startForm():navigate(id)}>{label}</button>)}</nav>
  {operation&&<div className={'notice '+(operation.error?'notice-error':'')} role={operation.error?'alert':'status'}>{operation.text}<button className="quiet" aria-label="إغلاق التنبيه" onClick={()=>setOperation(null)}>×</button></div>}
+ {(tab==='commitments'||tab==='investments')&&<Portfolio key={userId+'/'+tab} userId={userId} kind={tab==='commitments'?'commitment':'investment'} currencies={currencies}/>}
  {(tab==='overview'||tab==='accounts')&&<section className="panel" aria-labelledby="accounts-heading">
   <div className="section-heading"><div><h2 id="accounts-heading">الحسابات والأرصدة</h2><p className="muted">رصيدك في البنك والكاش، منفصل عن صافي الشهر.</p></div>
   {tab==='overview'&&<button className="btn secondary" onClick={()=>navigate('accounts')}>إدارة الحسابات</button>}</div>
   {!accountsReady?<p role={accountState?.status==='error'?'alert':'status'} className="muted">{accountState?.status==='error'?'الأرصدة غير متاحة حاليًا.':'جارٍ تحميل الأرصدة…'} {accountState?.status==='error'&&<button className="quiet" onClick={refresh}>إعادة المحاولة</button>}</p>:<>
    {accounts.length?<><div className="figures">{Object.keys(currencies).filter(c=>accounts.some(a=>a.currency===c)).map(c=><Figure key={c} label={'المتاح · '+c} currency={c} value={accounts.filter(a=>a.currency===c).reduce((n,a)=>n+Math.round(Number(a.balance)*100),0)/100}/>)}</div>
    <ul className="history">{accounts.map(a=><li key={a.id}><div className="history-main"><strong>{a.name}</strong><span className="tag"><bdi>{a.currency}</bdi></span></div><strong className={Number(a.balance)<0?'tone-out':''}><bdi>{money(Number(a.balance),a.currency)}</bdi></strong></li>)}</ul></>:<p className="muted">مفيش حسابات مسجّلة لسه. أضف حساب بنكي أو الكاش.</p>}
-   {tab==='accounts'&&<><p className="muted">اكتب الرصيد المتاح الآن بعد المصاريف اللي اتخصمت بالفعل. العمليات القديمة تفضل زي ما هي ومش بتتخصم تاني. اختار نفس العملة عند تسجيل الحركة.</p>
+   {tab==='accounts'&&<details><summary>إضافة حساب جديد</summary><p className="muted">الرصيد الافتتاحي بيتكتب مرة واحدة للحساب الجديد. بعد كده الرصيد بيتحدّث تلقائيًا مع أي دخل أو مصروف متسجل على الحساب. العمليات اللي اتحسبت قبل كده ما بتتخصمش تاني.</p>
    <form className="form" onSubmit={addAccount}><label>اسم الحساب<input name="account_name" autoComplete="off" maxLength={50} required placeholder="مثال: FAB أو DIB أو الكاش" value={accountForm.name} onChange={e=>setAccountForm({...accountForm,name:e.target.value})}/></label>
    <label>عملة الحساب<select name="account_currency" value={accountForm.currency} onChange={e=>setAccountForm({...accountForm,currency:e.target.value})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
-   <label>الرصيد الحالي<input name="opening_balance" type="number" dir="ltr" inputMode="decimal" step="0.01" min="-999999999999.99" max="999999999999.99" required value={accountForm.opening} onChange={e=>setAccountForm({...accountForm,opening:e.target.value})}/></label>
-   <div className="form-actions"><button className="btn" disabled={saving}>إضافة حساب</button></div></form></>}
+   <label>الرصيد الافتتاحي (مرة واحدة)<input name="opening_balance" type="number" dir="ltr" inputMode="decimal" step="0.01" min="-999999999999.99" max="999999999999.99" required value={accountForm.opening} onChange={e=>setAccountForm({...accountForm,opening:e.target.value})}/></label>
+   <div className="form-actions"><button className="btn" disabled={saving}>إضافة حساب</button></div></form></details>}
   </>}
  </section>}
  {tab==='overview'&&(readiness||<>
