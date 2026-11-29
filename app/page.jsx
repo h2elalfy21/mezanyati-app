@@ -205,7 +205,7 @@ export default function Home(){
   }
   savePending.current=true;setSaving(true);setOperation(null);
   try{
-   const {error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note:form.note,occurred_on:occurredOn,...(accountId?{account_id:accountId}:{})});
+   const {error}=await supabase.from('transactions').insert({user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note:form.note,occurred_on:occurredOn,...(accountId?{account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'}:{})});
    if(error){setOperation({error:true,text:'تعذّر الحفظ: '+error.message});return}
    const savedMonth=occurredOn.slice(0,7);
    chooseMonth(savedMonth);setForm(freshForm(savedMonth));refresh();setTab('history');setOperation({text:'تم حفظ العملية.'});
@@ -295,6 +295,7 @@ export default function Home(){
  <label>المبلغ<input type="number" dir="ltr" inputMode="decimal" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
  <label>العملة<select value={form.currency} onChange={e=>setForm({...form,currency:e.target.value,account_id:''})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
  {form.kind!=='debt'&&<><label>الحساب أو الكاش<select name="account_id" required value={form.account_id} onChange={e=>setForm({...form,account_id:e.target.value})}><option value="">اختر الحساب</option>{accountOptions.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+ {form.account_id&&<label><span><input type="checkbox" name="included_in_opening" value="yes" key={form.account_id}/> الحركة دي اتحسبت بالفعل في الرصيد الافتتاحي</span></label>}
  {accountsReady&&!accountOptions.length&&<p className="muted">أضف حساب أو كاش بهذه العملة أولًا. <button type="button" className="quiet" onClick={()=>navigate('accounts')}>فتح الحسابات</button></p>}</>}
  <label>التصنيف<select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{categories.map(x=><option key={x}>{x}</option>)}</select></label>
  <label>التاريخ<input type="date" name="occurred_on" value={form.occurred_on} onChange={e=>setForm({...form,occurred_on:e.target.value})} required/></label>
