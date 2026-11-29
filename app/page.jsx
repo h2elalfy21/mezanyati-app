@@ -3,6 +3,7 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
 import {ReceiptPanel,putReceipt,receiptError,receiptList} from './receipts';
 import {duplicateMatch,protectedTransactionId,transactionKey} from '../lib/duplicate-transactions.mjs';
+import {choosePaymentAccount,mergeInvoiceAmount,invoiceNote} from '../lib/receipt-payment.mjs';
 import {ReceiptScan} from './receipt-scan';
 import {receiptDraftNote} from '../lib/receipt-details.mjs';
 import {paymentMethods,isCash,isCredit} from '../lib/receipt-inference.mjs';
@@ -15,7 +16,7 @@ const currencies=Object.fromEntries(currencyCodes.map(code=>[code,currencyLabels
 const kinds={expense:'مصروف',income:'دخل',debt:'دين / التزام'};
 const categories=['راتب','طعام','إيجار','مواصلات','فواتير','أسرة مصر','تحويل','سفر','كريدت كارد','مدخرات','تسوق','أخرى'];
 const dateToday=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Dubai'});
-const freshForm=(month)=>({kind:'expense',amount:'',currency:'AED',category:'طعام',note:'',account_id:'',payment_method:'',recipient_amount:'',recipient_currency:'EGP',occurred_on:dateToday().startsWith(month)?dateToday():month+'-01'});
+const freshForm=(month)=>({kind:'expense',amount:'',currency:'AED',category:'طعام',note:'',account_id:'',payment_method:'',invoice_amount:'',invoice_currency:'',recipient_amount:'',recipient_currency:'EGP',occurred_on:dateToday().startsWith(month)?dateToday():month+'-01'});
 const money=(n,c)=>new Intl.NumberFormat('ar-AE',{style:'currency',currency:c,maximumFractionDigits:2}).format(n);
 const dateLabel=(day)=>day?new Intl.DateTimeFormat('ar-AE',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z')):'—';
 const monthLabel=(month)=>new Intl.DateTimeFormat('ar-AE',{year:'numeric',month:'long',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z'));
@@ -44,7 +45,7 @@ function AccountPicker({accounts,currency,value,onChange,expense}){
  return <fieldset className="account-picker"><legend>{expense?'دفعت منين؟':'الحساب أو الكاش'}</legend>
  {expense&&<p className="muted payment-source-hint">اختار البنك أو الكارت أو الكاش مباشرة.</p>}
  <div className="account-options">
- {sorted.map(a=>{const disabled=a.currency!==currency;return <label key={a.id} className={'account-choice'+(disabled?' account-unavailable':'')}><input type="radio" name="account_id" value={a.id} checked={value===a.id} onChange={()=>onChange(a)} disabled={disabled} required={!disabled}/><span className="account-face"><AccountIcon name={a.name}/><strong><bdi>{a.name}</bdi></strong><span className="account-card-balance muted"><bdi>{a.currency}</bdi>{disabled?' · عملة مختلفة':''}</span></span></label>})}
+ {sorted.map(a=>{const disabled=!expense&&a.currency!==currency;return <label key={a.id} className={'account-choice'+(disabled?' account-unavailable':'')}><input type="radio" name="account_id" value={a.id} checked={value===a.id} onChange={()=>onChange(a)} disabled={disabled} required={!disabled}/><span className="account-face"><AccountIcon name={a.name}/><strong><bdi>{a.name}</bdi></strong><span className="account-card-balance muted"><bdi>{a.currency}</bdi>{a.currency!==currency?' · عملة مختلفة':''}</span></span></label>})}
  </div></fieldset>;
 }
 function Figure({label,value,currency,tone}){
@@ -137,11 +138,11 @@ export default function Home(){
  const accountOptions=accounts.filter(a=>a.currency===form.currency);
  const chosenAccount=accountOptions.find(a=>a.id===form.account_id);
  const compatibleMethods=Object.entries(paymentMethods).filter(([id])=>!['cash','credit'].includes(id));
- function sourceChange(a){setForm(f=>({...f,account_id:a.id,payment_method:isCash(a.name)?'cash':isCredit(a.name)?'credit':['debit','card','wallet','transfer'].includes(f.payment_method)?f.payment_method:''}))}
+ function sourceChange(a){setForm(f=>({...choosePaymentAccount(f,a),payment_method:isCash(a.name)?'cash':isCredit(a.name)?'credit':['debit','card','wallet','transfer'].includes(f.payment_method)?f.payment_method:''}))}
  function applyReceipt(s,onlyEmpty=false){setForm(f=>{
-  if(onlyEmpty&&f.amount)return f;
-  const currency=s.amount!=null&&s.currency?s.currency:f.currency;
-  return {...f,category:s.category||f.category,amount:s.amount!=null?String(s.amount):f.amount,currency,payment_method:s.payment||f.payment_method,recipient_amount:s.recipientAmount?String(s.recipientAmount):f.recipient_amount,recipient_currency:s.recipientCurrency||f.recipient_currency,account_id:currency===f.currency?f.account_id:'',note:f.note||receiptDraftNote(s.details,s.currency)};
+  const merged=mergeInvoiceAmount(f,s,onlyEmpty);
+  if(onlyEmpty&&f.amount)return merged;
+  return {...merged,category:s.category||f.category,payment_method:s.payment||f.payment_method,recipient_amount:s.recipientAmount?String(s.recipientAmount):f.recipient_amount,recipient_currency:s.recipientCurrency||f.recipient_currency,note:f.note||receiptDraftNote(s.details,s.currency)};
  })}
  const accountName=new Map(accounts.map(x=>[x.id,x.name]));
  const requestKey=userId?userId+'/'+month+'/'+revision:null;
@@ -282,7 +283,8 @@ export default function Home(){
   }
   const recipient=String(fields.get('recipient_amount')??'').trim(), recipientCurrency=String(fields.get('recipient_currency')??'');
   if(recipient&&(!Number.isFinite(Number(recipient))||Number(recipient)<=0||!Object.hasOwn(currencies,recipientCurrency))){setOperation({error:true,text:'راجع مبلغ الاستلام وعملته.'});return}
-  const note=recipient&&form.kind==='expense'&&form.category==='تحويل'?['مبلغ المستلم: '+Number(recipient).toFixed(2)+' '+recipientCurrency,form.note.trim()].filter(Boolean).join(' · ').slice(0,300):form.note;
+  const baseNote=recipient&&form.kind==='expense'&&form.category==='تحويل'?['مبلغ المستلم: '+Number(recipient).toFixed(2)+' '+recipientCurrency,form.note.trim()].filter(Boolean).join(' · ').slice(0,300):form.note;
+  const note=invoiceNote(form,baseNote);
   const selectedSource=accountOptions.find(a=>a.id===accountId);
   const paymentMethod=isCash(selectedSource?.name)?'cash':isCredit(selectedSource?.name)?'credit':['debit','card','wallet','transfer'].includes(form.payment_method)?form.payment_method:null;
   const receipt=fields.get('receipt'),hasReceipt=receipt&&typeof receipt==='object'&&Boolean(receipt.name);
@@ -410,9 +412,10 @@ export default function Home(){
  </div>}</section>)}
  {tab==='add'&&<section className="panel"><div className="section-heading"><div><h2>عملية مالية جديدة</h2><p className="muted">تسجيل في الميزانية فقط، بدون تحويل أو دفع.</p></div></div>
  <form className="form" onSubmit={add}><label>نوع العملية<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value,account_id:'',payment_method:''})}>{Object.entries(kinds).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
- <label>{form.kind==='expense'&&form.category==='تحويل'?'المبلغ اللي اتخصم منك':'المبلغ'}<input type="number" dir="ltr" inputMode="decimal" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
- <label>العملة<select value={form.currency} onChange={e=>setForm({...form,currency:e.target.value,account_id:''})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+ <label>{form.kind==='expense'&&(form.category==='تحويل'||(form.invoice_currency&&form.invoice_currency!==form.currency))?'المبلغ اللي اتخصم منك':'المبلغ'}<input type="number" dir="ltr" inputMode="decimal" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
+ <label>العملة<select value={form.currency} onChange={e=>{const target=e.target.value;setForm(f=>f.kind==='expense'?choosePaymentAccount(f,{currency:target,id:''}):{...f,currency:target,account_id:''})}}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
  {form.kind==='expense'&&<ReceiptScan onApply={applyReceipt} onDateHint={date=>{receiptDateHint.current=date}}/>}
+ {form.kind==='expense'&&form.invoice_currency&&form.invoice_currency!==form.currency&&<p className="muted payment-source-hint">إجمالي الفاتورة: <bdi>{form.invoice_amount} {form.invoice_currency}</bdi>. اكتب اللي اتخصم فعليًا بـ<bdi>{form.currency}</bdi> في خانة المبلغ؛ إجمالي الفاتورة هيتحفظ في التفاصيل بس.</p>}
  <AccountPicker accounts={accounts} currency={form.currency} value={form.account_id} onChange={sourceChange} expense={form.kind==='expense'}/>
  {form.kind==='expense'&&chosenAccount&&!isCash(chosenAccount.name)&&!isCredit(chosenAccount.name)&&<details className="payment-details"><summary>تفاصيل طريقة الدفع (اختياري)</summary><label>نوع الدفع<select value={form.payment_method} onChange={e=>setForm(f=>({...f,payment_method:e.target.value}))}><option value="">مش محدد</option>{compatibleMethods.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label></details>}
  {form.kind!=='debt'&&form.account_id&&<label className="balance-checkbox"><span><input type="checkbox" name="included_in_opening" value="yes" key={form.account_id}/> الحركة دي اتحسبت بالفعل في الرصيد الافتتاحي</span></label>}
