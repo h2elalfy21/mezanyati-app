@@ -3,7 +3,7 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
 import {ReceiptPanel,putReceipt,receiptError,receiptList} from './receipts';
 import {duplicateMatch,protectedTransactionId,transactionKey} from '../lib/duplicate-transactions.mjs';
-import {choosePaymentAccount,mergeInvoiceAmount,invoiceNote} from '../lib/receipt-payment.mjs';
+import {choosePaymentAccount,mergeInvoiceAmount,invoiceNote,debitFromBalances} from '../lib/receipt-payment.mjs';
 import {ReceiptScan} from './receipt-scan';
 import {receiptDraftNote} from '../lib/receipt-details.mjs';
 import {paymentMethods,isCash,isCredit} from '../lib/receipt-inference.mjs';
@@ -16,7 +16,7 @@ const currencies=Object.fromEntries(currencyCodes.map(code=>[code,currencyLabels
 const kinds={expense:'مصروف',income:'دخل',debt:'دين / التزام'};
 const categories=['راتب','طعام','إيجار','مواصلات','فواتير','أسرة مصر','تحويل','سفر','كريدت كارد','مدخرات','تسوق','أخرى'];
 const dateToday=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Dubai'});
-const freshForm=(month)=>({kind:'expense',amount:'',currency:'AED',category:'طعام',note:'',account_id:'',payment_method:'',invoice_amount:'',invoice_currency:'',recipient_amount:'',recipient_currency:'EGP',occurred_on:dateToday().startsWith(month)?dateToday():month+'-01'});
+const freshForm=(month)=>({kind:'expense',amount:'',currency:'AED',category:'طعام',note:'',account_id:'',payment_method:'',invoice_amount:'',invoice_currency:'',balance_before:'',balance_after:'',recipient_amount:'',recipient_currency:'EGP',occurred_on:dateToday().startsWith(month)?dateToday():month+'-01'});
 const money=(n,c)=>new Intl.NumberFormat('ar-AE',{style:'currency',currency:c,maximumFractionDigits:2}).format(n);
 const dateLabel=(day)=>day?new Intl.DateTimeFormat('ar-AE',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z')):'—';
 const monthLabel=(month)=>new Intl.DateTimeFormat('ar-AE',{year:'numeric',month:'long',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z'));
@@ -137,8 +137,10 @@ export default function Home(){
  const liquidAccounts=accounts.filter(a=>!isCredit(a.name));
  const accountOptions=accounts.filter(a=>a.currency===form.currency);
  const chosenAccount=accountOptions.find(a=>a.id===form.account_id);
+ const foreignReceipt=form.kind==='expense'&&form.invoice_currency&&form.invoice_currency!==form.currency;
+ const balanceDebit=foreignReceipt?debitFromBalances(form.balance_before,form.balance_after):null;
  const compatibleMethods=Object.entries(paymentMethods).filter(([id])=>!['cash','credit'].includes(id));
- function sourceChange(a){setForm(f=>({...choosePaymentAccount(f,a),payment_method:isCash(a.name)?'cash':isCredit(a.name)?'credit':['debit','card','wallet','transfer'].includes(f.payment_method)?f.payment_method:''}))}
+ function sourceChange(a){setForm(f=>({...choosePaymentAccount(f,a),...(f.account_id!==a.id?{balance_before:'',balance_after:''}:{}),payment_method:isCash(a.name)?'cash':isCredit(a.name)?'credit':['debit','card','wallet','transfer'].includes(f.payment_method)?f.payment_method:''}))}
  function applyReceipt(s,onlyEmpty=false){setForm(f=>{
   const merged=mergeInvoiceAmount(f,s,onlyEmpty);
   if(onlyEmpty&&f.amount)return merged;
@@ -284,14 +286,17 @@ export default function Home(){
   const recipient=String(fields.get('recipient_amount')??'').trim(), recipientCurrency=String(fields.get('recipient_currency')??'');
   if(recipient&&(!Number.isFinite(Number(recipient))||Number(recipient)<=0||!Object.hasOwn(currencies,recipientCurrency))){setOperation({error:true,text:'راجع مبلغ الاستلام وعملته.'});return}
   const baseNote=recipient&&form.kind==='expense'&&form.category==='تحويل'?['مبلغ المستلم: '+Number(recipient).toFixed(2)+' '+recipientCurrency,form.note.trim()].filter(Boolean).join(' · ').slice(0,300):form.note;
+  const after=foreignReceipt?form.balance_after.trim():'';
+  if(after&&(!Number.isFinite(Number(after))||Math.abs(Number(after))>999999999999.99)){setOperation({error:true,text:'راجع رصيد الحساب بعد الخصم.'});return}
   const note=invoiceNote(form,baseNote);
+  const noteWithBalance=after?['الرصيد بعد الخصم حسب البنك: '+Number(after).toFixed(2)+' '+form.currency,note.trim()].filter(Boolean).join(' · ').slice(0,300):note;
   const selectedSource=accountOptions.find(a=>a.id===accountId);
   const paymentMethod=isCash(selectedSource?.name)?'cash':isCredit(selectedSource?.name)?'credit':['debit','card','wallet','transfer'].includes(form.payment_method)?form.payment_method:null;
   const receipt=fields.get('receipt'),hasReceipt=receipt&&typeof receipt==='object'&&Boolean(receipt.name);
   if(hasReceipt){const issue=receiptError(receipt);if(issue){setOperation({error:true,text:issue});return}}
   savePending.current=true;setSaving(true);setOperation(null);
   try{
-   const draft={user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note,occurred_on:occurredOn,...(form.kind==='expense'&&paymentMethod?{payment_method:paymentMethod}:{}),account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'};
+   const draft={user_id:session.user.id,kind:form.kind,type:form.kind,amount:Number(form.amount),currency:form.currency,category:form.category,note:noteWithBalance,occurred_on:occurredOn,...(form.kind==='expense'&&paymentMethod?{payment_method:paymentMethod}:{}),account_id:accountId,included_in_opening:fields.get('included_in_opening')==='yes'};
    const id=await protectedTransactionId(draft,hasReceipt?receipt:null);
    const receiptDate=hasReceipt?receiptDateHint.current:null;
    const days=[...new Set([occurredOn,receiptDate].filter(Boolean))];
@@ -417,6 +422,16 @@ export default function Home(){
  {form.kind==='expense'&&<ReceiptScan onApply={applyReceipt} onDateHint={date=>{receiptDateHint.current=date}}/>}
  {form.kind==='expense'&&form.invoice_currency&&form.invoice_currency!==form.currency&&<p className="muted payment-source-hint">إجمالي الفاتورة: <bdi>{form.invoice_amount} {form.invoice_currency}</bdi>. اكتب اللي اتخصم فعليًا بـ<bdi>{form.currency}</bdi> في خانة المبلغ؛ إجمالي الفاتورة هيتحفظ في التفاصيل بس.</p>}
  <AccountPicker accounts={accounts} currency={form.currency} value={form.account_id} onChange={sourceChange} expense={form.kind==='expense'}/>
+ {foreignReceipt&&chosenAccount&&<section className="receipt-panel payment-details" aria-label="مراجعة رصيد الحساب">
+  <strong>راجع مبلغ الخصم مع رصيد حسابك</strong>
+  <label>الرصيد بعد الخصم ({form.currency})، اختياري<input type="number" dir="ltr" inputMode="decimal" step="0.01" value={form.balance_after} onChange={e=>setForm(f=>({...f,balance_after:e.target.value}))}/></label>
+  <p className="muted">لو مبلغ الخصم مكتوب في إشعار البنك، استخدمه مباشرة. الرصيد اللي تدخله هنا للمراجعة، مش لتغيير رصيدك يدويًا.</p>
+  <details><summary>مبلغ الخصم مش ظاهر؟ احسبه من الرصيدين</summary>
+   <label>الرصيد قبل الخصم ({form.currency})<input type="number" dir="ltr" inputMode="decimal" step="0.01" value={form.balance_before} onChange={e=>setForm(f=>({...f,balance_before:e.target.value}))}/></label>
+   {balanceDebit?<button type="button" className="btn secondary" onClick={()=>setForm(f=>({...f,amount:balanceDebit}))}>استخدم فرق الرصيدين: {balanceDebit} {form.currency}</button>:form.balance_before&&form.balance_after?<p>راجع الرصيدين: لازم يبقى فيه فرق خصم موجب.</p>:null}
+   <p className="muted">استخدم الفرق بس لو الرصيدين لنفس الحساب ومفيش أي حركة تانية بينهم.</p>
+  </details>
+ </section>}
  {form.kind==='expense'&&chosenAccount&&!isCash(chosenAccount.name)&&!isCredit(chosenAccount.name)&&<details className="payment-details"><summary>تفاصيل طريقة الدفع (اختياري)</summary><label>نوع الدفع<select value={form.payment_method} onChange={e=>setForm(f=>({...f,payment_method:e.target.value}))}><option value="">مش محدد</option>{compatibleMethods.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label></details>}
  {form.kind!=='debt'&&form.account_id&&<label className="balance-checkbox"><span><input type="checkbox" name="included_in_opening" value="yes" key={form.account_id}/> الحركة دي اتحسبت بالفعل في الرصيد الافتتاحي</span></label>}
  {accountsReady&&!accountOptions.length&&<p className="muted">مفيش حساب بـ{currencies[form.currency]}. لو المبلغ اتخصم بعملة تانية، اكتب المبلغ اللي اتخصم فعلًا واختار عملته. لو دفعت كاش بنفس العملة، أضف حساب كاش بالعملة دي. <button type="button" className="quiet" onClick={()=>{setAccountForm({...accountDefaults,currency:form.currency});navigate('accounts')}}>فتح الحسابات</button></p>}
