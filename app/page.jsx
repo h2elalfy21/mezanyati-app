@@ -68,6 +68,7 @@ function BudgetGuide({currency,ranked}){
 function CurrencySummary({currency,summary}){
  return <section className="panel currency-card"><div className="currency-heading"><h2><span className="signal-dot" aria-hidden="true"/>{currencies[currency]}</h2><bdi className="tag">{currency}</bdi></div>
  <p className="muted ledger-caption">إجماليات الحركات زي ما اتسجلت، وليست الرصيد المتاح.</p>
+ <details className="ledger-caption"><summary>فرق الدخل والمصروفات المسجّلة</summary><Figure label="فرق الشهر فقط، من غير الرصيد السابق" value={summary.income-summary.expense} currency={currency}/></details>
  <div className="figures"><Figure label="الدخل" value={summary.income} currency={currency}/><Figure label="المصروفات" value={summary.expense} currency={currency}/><Figure label="الديون المسجلة" value={summary.debt} currency={currency}/></div></section>;
 }
 
@@ -77,10 +78,11 @@ function MetricBar({share,tone}){
  return <span className={'analytics-track '+tone} aria-hidden="true"><span style={{width:`${Math.min(share,1)*100}%`}}/></span>;
 }
 function CurrencyAnalytics({currency,analytics}){
- const {active,maxWeek,weeks,categories:ranked}=analytics;
+ const {active,spendingRatio,maxWeek,weeks,categories:ranked}=analytics;
  return <section className="analytics-card" aria-labelledby={'analytics-'+currency}>
  <div className="currency-heading"><h3 id={'analytics-'+currency}>{currencies[currency]}</h3><bdi className="tag">{currency}</bdi></div>
  {!active?<p className="analytics-empty muted">لا دخل أو مصروفات مؤهلة للتحليل بهذه العملة هذا الشهر.</p>:<>
+ <details className="analytics-signal"><summary>نسبة الصرف للدخل الجديد (اختياري)</summary><p><strong><bdi>{spendingRatio===null?'غير متاحة':percent(spendingRatio)}</bdi></strong> <span className="muted">المقارنة دي للدخل المسجّل في الشهر فقط. ما بتقيسش الرصيد اللي كان معاك ولا المبلغ اللي فاضل.</span></p></details>
  <h4>حركة الدخل والمصروفات خلال الشهر</h4>
  <table className="analytics-table">
   <caption className="visually-hidden">{'الدخل والمصروفات حسب أيام الشهر، '+currencies[currency]}</caption>
