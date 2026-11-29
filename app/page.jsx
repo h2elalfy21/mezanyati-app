@@ -16,6 +16,18 @@ const dateLabel=(day)=>day?new Intl.DateTimeFormat('ar-AE',{dateStyle:'medium',t
 const monthLabel=(month)=>new Intl.DateTimeFormat('ar-AE',{year:'numeric',month:'long',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z'));
 const filterDefaults={currency:'',kind:'',category:'',date:'',account:''};
 const accountDefaults={name:'',currency:'AED',opening:''};
+const mainTabs=[['overview','الرئيسية','home'],['history','الحركات','list'],['accounts','الحسابات','wallet'],['analytics','التحليل','chart']];
+const planTabs=[['commitments','الالتزامات','flag'],['investments','الاستثمارات','growth']];
+const paths={home:'M3 11 12 4l9 7v9H3z M9 20v-6h6v6',list:'M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1',wallet:'M4 7h15a1 1 0 0 1 1 1v11H4a1 1 0 0 1-1-1V7a2 2 0 0 1 2-2l12-2v4m4 4h-5a2 2 0 0 0 0 4h5',chart:'M4 4v16h16M8 16v-5m5 5V8m5 8V5',flag:'M5 21V4m0 1h13l-3 4 3 4H5',growth:'m4 17 6-6 4 4 6-8m-6 0h6v6',plus:'M12 5v14M5 12h14',sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19m7-12a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z',moon:'M20.5 15A8.6 8.6 0 0 1 9 3.5 8.6 8.6 0 1 0 20.5 15Z'};
+function UiIcon({name}){return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>}
+function ThemeToggle(){
+ const [theme,setTheme]=useState(null);
+ useEffect(()=>{setTheme(document.documentElement.dataset.theme||'dark')},[]);
+ const next=theme==='light'?'dark':'light';
+ const label=next==='light'?'نهاري':'ليلي';
+ return <button className="btn secondary theme-toggle" type="button" aria-label={'تفعيل الوضع '+(next==='light'?'النهاري':'الليلي')} onClick={()=>{document.documentElement.dataset.theme=next;setTheme(next);try{localStorage.setItem('mezanyati-theme',next)}catch{}}}><UiIcon name={next==='light'?'sun':'moon'}/><span>{label}</span></button>;
+}
+function CurrencyPicker({value,onChange}){return <label className="currency-picker">العملة المعروضة<select aria-label="العملة المعروضة" value={value} onChange={e=>onChange(e.target.value)}>{Object.entries(currencies).map(([code,label])=><option key={code} value={code}>{label} · {code}</option>)}</select></label>}
 function AccountIcon({name}){
  const bank=name.trim().toUpperCase();
  const cash=/كاش|نقد|\bcash\b/i.test(name);
@@ -84,6 +96,7 @@ export default function Home(){
  const [month,setMonth]=useState(()=>dateToday().slice(0,7)),[tab,setTab]=useState('overview'),[saving,setSaving]=useState(false),[operation,setOperation]=useState(null),[revision,reload]=useState(0);
  const [form,setForm]=useState(()=>freshForm(dateToday().slice(0,7)));
  const [filters,setFilters]=useState(filterDefaults);
+ const [displayCurrency,setDisplayCurrency]=useState('AED');
  const [snapshot,setSnapshot]=useState(null);
  const userId=session?.user?.id;
  const [accountState,setAccountState]=useState(null),[accountForm,setAccountForm]=useState(accountDefaults);
@@ -158,7 +171,7 @@ export default function Home(){
  const analytics=useMemo(()=>monthlyAnalytics(items,month),[items,month]);
  const selectedCount=Object.values(filters).filter(Boolean).length;
  const updateFilter=(key,value)=>setFilters(q=>({...q,[key]:value}));
- const navigate=(next)=>{setTab(next);setOperation(null)};
+ const navigate=(next)=>{setTab(next);setOperation(null);window.scrollTo(0,0)};
  const [pendingAuth,setPendingAuth]=useState(false);
  const removePending=useRef(new Set());
  const savePending=useRef(false);
@@ -243,15 +256,19 @@ export default function Home(){
  }
  if(!supabase)return <main className="auth panel"><h1>ميزانيتي</h1><p>إعدادات الاتصال بقاعدة البيانات غير متوفرة في بيئة النشر.</p></main>;
  if(loading)return <main className="auth panel" role="status">جارٍ التحقق من تسجيل الدخول…</main>;
- if(!session)return <main className="auth panel"><div className="eyebrow">الميزانية الشخصية</div><h1>ميزانيتي</h1><p className="muted">سجّل دخولك لمتابعة ميزانيتك.</p>
+ if(!session)return <main className="auth panel"><div className="auth-head"><div className="eyebrow">الميزانية الشخصية</div><ThemeToggle/></div><h1>ميزانيتي</h1><p className="muted">سجّل دخولك لمتابعة ميزانيتك.</p>
  <form className="auth-form" onSubmit={auth}><label>البريد الإلكتروني<input type="email" dir="ltr" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required/></label><label>كلمة المرور<input type="password" dir="ltr" autoComplete={authMode==='login'?'current-password':'new-password'} minLength={6} value={password} onChange={e=>setPassword(e.target.value)} required/></label><button className="btn" disabled={pendingAuth}>{pendingAuth?'جارٍ الاتصال…':authMode==='login'?'تسجيل الدخول':'إنشاء حساب'}</button></form>
  <button className="btn secondary" onClick={()=>{setAuthMode(authMode==='login'?'signup':'login');setAuthNotice(null)}} disabled={pendingAuth}>{authMode==='login'?'إنشاء حساب':'العودة لتسجيل الدخول'}</button>
  {authNotice&&<p className={'notice '+(authNotice.error?'notice-error':'')} role={authNotice.error?'alert':'status'}>{authNotice.text}</p>}</main>;
  const readiness=!active?<div className="panel state" role="status">جارٍ تحميل عمليات الشهر…</div>:active.status==='error'?<div className="panel state" role="alert"><p>تعذّر تحميل عمليات الشهر. الأرقام غير متاحة حاليًا.</p><button className="btn secondary" onClick={refresh}>إعادة المحاولة</button></div>:null;
  return <main className="wrap">
- <header className="masthead"><div className="brand"><span className="brand-mark" aria-hidden="true">م</span><div><strong>ميزانيتي</strong><div className="muted">الميزانية الشخصية</div></div></div><button className="btn secondary" onClick={signOut}>تسجيل الخروج</button></header>
- <section className="hero"><div><div className="eyebrow hero-kicker"><span aria-hidden="true"/> لوحة المتابعة الشهرية</div><h1>{monthLabel(month)}</h1><p className="muted">الدخل والمصروفات والديون، بكل عملة على حدة.</p></div><label className="month-label">اختر الشهر<input aria-label="اختر الشهر" type="month" value={month} onChange={e=>chooseMonth(e.target.value)}/></label></section>
- <nav className="tabs" aria-label="أقسام ميزانيتي">{[['overview','الملخص'],['history','سجل العمليات'],['accounts','الحسابات والأرصدة'],['commitments','الالتزامات'],['investments','الاستثمارات'],['add','إضافة عملية']].map(([id,label])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>id==='add'?startForm():navigate(id)}>{label}</button>)}</nav>
+ <header className="masthead"><div className="brand"><span className="brand-mark" aria-hidden="true">م</span><div><strong>ميزانيتي</strong><div className="muted">مساحتك المالية</div></div></div><div className="header-actions"><ThemeToggle/><button className="btn secondary signout" onClick={signOut}>خروج</button></div></header>
+ <section className="hero compact-hero"><div><div className="eyebrow hero-kicker"><span aria-hidden="true"/> ميزانيتك في لمحة</div><h1>{monthLabel(month)}</h1></div><button className="btn primary-action" onClick={startForm}><UiIcon name="plus"/>إضافة عملية</button></section>
+ <nav className="workspace-nav" aria-label="أقسام ميزانيتي">
+  <div className="tabs main-tabs">{mainTabs.map(([id,label,icon])=><button type="button" key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><UiIcon name={icon}/>{label}</button>)}</div>
+  <div className="plan-tabs" aria-label="التخطيط">{planTabs.map(([id,label,icon])=><button className="btn secondary" type="button" key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><UiIcon name={icon}/>{label}</button>)}</div>
+ </nav>
+ {(tab==='overview'||tab==='history'||tab==='analytics')&&<div className="view-controls"><label className="month-label">الشهر<input aria-label="اختر الشهر" type="month" value={month} onChange={e=>chooseMonth(e.target.value)}/></label>{tab!=='history'&&<CurrencyPicker value={displayCurrency} onChange={setDisplayCurrency}/>}</div>}
  {operation&&<div className={'notice '+(operation.error?'notice-error':'')} role={operation.error?'alert':'status'}>{operation.text}<button className="quiet" aria-label="إغلاق التنبيه" onClick={()=>setOperation(null)}>×</button></div>}
  {(tab==='commitments'||tab==='investments')&&<Portfolio key={userId+'/'+tab} userId={userId} kind={tab==='commitments'?'commitment':'investment'} currencies={currencies}/>}
  {(tab==='overview'||tab==='accounts')&&<section className="panel" aria-labelledby="accounts-heading">
@@ -259,7 +276,7 @@ export default function Home(){
   {tab==='overview'&&<button className="btn secondary" onClick={()=>navigate('accounts')}>إدارة الحسابات</button>}</div>
   {!accountsReady?<p role={accountState?.status==='error'?'alert':'status'} className="muted">{accountState?.status==='error'?'الأرصدة غير متاحة حاليًا.':'جارٍ تحميل الأرصدة…'} {accountState?.status==='error'&&<button className="quiet" onClick={refresh}>إعادة المحاولة</button>}</p>:<>
    {accounts.length?<><div className="figures">{Object.keys(currencies).filter(c=>accounts.some(a=>a.currency===c)).map(c=><Figure key={c} label={'المتاح · '+c} currency={c} value={accounts.filter(a=>a.currency===c).reduce((n,a)=>n+Math.round(Number(a.balance)*100),0)/100}/>)}</div>
-   <ul className="history">{accounts.map(a=><li key={a.id}><div className="history-main"><strong>{a.name}</strong><span className="tag"><bdi>{a.currency}</bdi></span></div><strong className={Number(a.balance)<0?'tone-out':''}><bdi>{money(Number(a.balance),a.currency)}</bdi></strong></li>)}</ul></>:<p className="muted">مفيش حسابات مسجّلة لسه. أضف حساب بنكي أو الكاش.</p>}
+   <ul className="wallet-cards">{accounts.map(a=><li key={a.id}><div className="wallet-card-top"><AccountIcon name={a.name}/><bdi className="tag">{a.currency}</bdi></div><strong className="wallet-name">{a.name}</strong><strong className={Number(a.balance)<0?'tone-out wallet-value':'wallet-value'}><bdi>{money(Number(a.balance),a.currency)}</bdi></strong></li>)}</ul></>:<p className="muted">مفيش حسابات مسجّلة لسه. أضف حساب بنكي أو الكاش.</p>}
    {tab==='accounts'&&<details><summary>إضافة حساب جديد</summary><p className="muted">الرصيد الافتتاحي بيتكتب مرة واحدة للحساب الجديد. بعد كده الرصيد بيتحدّث تلقائيًا مع أي دخل أو مصروف متسجل على الحساب. العمليات اللي اتحسبت قبل كده ما بتتخصمش تاني.</p>
    <form className="form" onSubmit={addAccount}><label>اسم الحساب<input name="account_name" autoComplete="off" maxLength={50} required placeholder="مثال: FAB أو DIB أو الكاش" value={accountForm.name} onChange={e=>setAccountForm({...accountForm,name:e.target.value})}/></label>
    <label>عملة الحساب<select name="account_currency" value={accountForm.currency} onChange={e=>setAccountForm({...accountForm,currency:e.target.value})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
@@ -267,15 +284,14 @@ export default function Home(){
    <div className="form-actions"><button className="btn" disabled={saving}>إضافة حساب</button></div></form></details>}
   </>}
  </section>}
- {tab==='overview'&&(readiness||<>
- <div className="split">{Object.keys(currencies).map(c=><CurrencySummary key={c} currency={c} summary={totals[c]}/>)}</div>
-
+ {tab==='overview'&&(readiness||<div className="overview-summary"><CurrencySummary currency={displayCurrency} summary={totals[displayCurrency]}/><button type="button" className="btn secondary" onClick={()=>navigate('analytics')}><UiIcon name="chart"/>عرض تحليل الشهر</button></div>)}
+ {tab==='analytics'&&(readiness||<>
  <section className="panel insight analytics" aria-labelledby="analytics-heading"><div className="section-heading analytics-heading">
   <div><div className="eyebrow hero-kicker"><span aria-hidden="true"/> مؤشرات الميزانية</div><h2 id="analytics-heading">تحليل الشهر</h2><p className="muted">قارن الدخل بالمصروفات واعرف أين يذهب أكبر جزء منها.</p></div>
   <button className="btn secondary" onClick={()=>navigate('history')}>عرض السجل</button>
  </div>
- <div className="split analytics-grid">{Object.keys(currencies).map(currency=><CurrencyAnalytics key={currency} currency={currency} analytics={analytics[currency]}/>)}</div>
- <p className="muted analytics-definition">التحليل يستبعد الديون والعمليات المصنّفة «تحويل». السجل والملخص أعلاه يعرضان العمليات كما سُجّلت. مقياس الرسم منفصل لكل عملة.</p>
+ <div className="analytics-grid"><CurrencyAnalytics currency={displayCurrency} analytics={analytics[displayCurrency]}/></div>
+ <p className="muted analytics-definition">التحليل يستبعد الديون والعمليات المصنّفة «تحويل». السجل والملخص يعرضان العمليات كما سُجّلت. مقياس الرسم منفصل لكل عملة.</p>
  </section>
  </>)}
  {tab==='history'&&(readiness||<section className="panel"><div className="section-heading"><div><h2>سجل العمليات</h2><p className="muted">{visible.length} من {items.length} عملية في الشهر</p></div><button className="btn" onClick={startForm}>إضافة عملية</button></div>
