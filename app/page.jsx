@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
+import {Portfolio} from './portfolio';
 import {exportFields,exportHeaders,makeXlsx} from '../lib/exports.mjs';
 import {monthBounds,monthlySummary,monthlyAnalytics,filterHistory,rowKind,chronologicalHistory,groupHistory,recordedTime,currencyCodes} from '../lib/transactions.mjs';
 
@@ -250,8 +251,9 @@ export default function Home(){
  return <main className="wrap">
  <header className="masthead"><div className="brand"><span className="brand-mark" aria-hidden="true">م</span><div><strong>ميزانيتي</strong><div className="muted">الميزانية الشخصية</div></div></div><button className="btn secondary" onClick={signOut}>تسجيل الخروج</button></header>
  <section className="hero"><div><div className="eyebrow hero-kicker"><span aria-hidden="true"/> لوحة المتابعة الشهرية</div><h1>{monthLabel(month)}</h1><p className="muted">الدخل والمصروفات والديون، بكل عملة على حدة.</p></div><label className="month-label">اختر الشهر<input aria-label="اختر الشهر" type="month" value={month} onChange={e=>chooseMonth(e.target.value)}/></label></section>
- <nav className="tabs" aria-label="أقسام ميزانيتي">{[['overview','الملخص'],['history','سجل العمليات'],['accounts','الحسابات والأرصدة'],['add','إضافة عملية']].map(([id,label])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>id==='add'?startForm():navigate(id)}>{label}</button>)}</nav>
+ <nav className="tabs" aria-label="أقسام ميزانيتي">{[['overview','الملخص'],['history','سجل العمليات'],['accounts','الحسابات والأرصدة'],['commitments','الالتزامات'],['investments','الاستثمارات'],['add','إضافة عملية']].map(([id,label])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>id==='add'?startForm():navigate(id)}>{label}</button>)}</nav>
  {operation&&<div className={'notice '+(operation.error?'notice-error':'')} role={operation.error?'alert':'status'}>{operation.text}<button className="quiet" aria-label="إغلاق التنبيه" onClick={()=>setOperation(null)}>×</button></div>}
+ {(tab==='commitments'||tab==='investments')&&<Portfolio key={userId+'/'+tab} userId={userId} kind={tab==='commitments'?'commitment':'investment'} currencies={currencies}/>}
  {(tab==='overview'||tab==='accounts')&&<section className="panel" aria-labelledby="accounts-heading">
   <div className="section-heading"><div><h2 id="accounts-heading">الحسابات والأرصدة</h2><p className="muted">رصيدك في البنك والكاش، منفصل عن صافي الشهر.</p></div>
   {tab==='overview'&&<button className="btn secondary" onClick={()=>navigate('accounts')}>إدارة الحسابات</button>}</div>
