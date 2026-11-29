@@ -31,3 +31,14 @@ test('aligns scattered parts in the visual order of rows',()=>{
  assert.equal(pdfTextRows([r('37.50',250,100),r('Total',100,100),r('AED',360,99.8),r('VAT 2.00',100,110)]),'VAT 2.00\nTotal 37.50 AED');
 });
 
+
+test('extracts labeled merchant, invoice date, products and delivery without applying date',()=>{
+ const a=invoice('TAX-A123','ORDER-01','31.50','Merchant: Example Shop\nInvoice Date 2026-10-11\nDescription Qty\n1 SKU-100 Pencil Set 2 30.00 5% 1.50 31.50');
+ const b=invoice('TAX-A124','ORDER-01','6.00','Description Qty\n1 SKU-101 Delivery Fee 1 5.71 5% 0.29 6.00');
+ const r=inferPdfReceipt([a,b,b]);
+ assert.equal(r.details.merchant,'Example Shop');
+ assert.equal(r.details.date,'2026-10-11');
+ assert.deepEqual(r.details.items,[{name:'Pencil Set',quantity:2,amount:31.5,delivery:false},{name:'Delivery Fee',quantity:1,amount:6,delivery:true}]);
+ assert.deepEqual(inferPdfReceipt([a.replace('31.50 AED','35.50 AED')]).details.items,[]);
+});
+

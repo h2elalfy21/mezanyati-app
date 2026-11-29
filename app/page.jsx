@@ -3,6 +3,7 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
 import {ReceiptPanel,putReceipt,receiptError,receiptList} from './receipts';
 import {ReceiptScan} from './receipt-scan';
+import {receiptDraftNote} from '../lib/receipt-details.mjs';
 import {paymentMethods,isCash,isCredit} from '../lib/receipt-inference.mjs';
 import {Portfolio} from './portfolio';
 import {exportFields,exportHeaders,makeXlsx} from '../lib/exports.mjs';
@@ -138,7 +139,7 @@ export default function Home(){
  function applyReceipt(s,onlyEmpty=false){setForm(f=>{
   if(onlyEmpty&&f.amount)return f;
   const currency=s.amount!=null&&s.currency?s.currency:f.currency;
-  return {...f,category:s.category||f.category,amount:s.amount!=null?String(s.amount):f.amount,currency,payment_method:s.payment||f.payment_method,recipient_amount:s.recipientAmount?String(s.recipientAmount):f.recipient_amount,recipient_currency:s.recipientCurrency||f.recipient_currency,account_id:currency===f.currency?f.account_id:''};
+  return {...f,category:s.category||f.category,amount:s.amount!=null?String(s.amount):f.amount,currency,payment_method:s.payment||f.payment_method,recipient_amount:s.recipientAmount?String(s.recipientAmount):f.recipient_amount,recipient_currency:s.recipientCurrency||f.recipient_currency,account_id:currency===f.currency?f.account_id:'',note:f.note||receiptDraftNote(s.details,s.currency)};
  })}
  const accountName=new Map(accounts.map(x=>[x.id,x.name]));
  const requestKey=userId?userId+'/'+month+'/'+revision:null;
