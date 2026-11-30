@@ -11,6 +11,11 @@ const familyCurrency='EGP';
 const dateKey=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const readBase64=file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
 function fail(x){if(x.error)throw x.error;return x.data;}
+function canRead(space,user){
+ return !!space?.accepted_at && (space.member_id===user || (space.owner_id===user&&!space.revoked_at));
+}
+function sameList(a,b){return a.length===b.length&&a.every((row,i)=>Object.keys(row).every(k=>row[k]===b[i][k]));}
+
 export default function Family(){
  const [account,setAccount]=useState(undefined),[spaces,setSpaces]=useState([]),[active,setActive]=useState(''),[rows,setRows]=useState([]),[loaded,setLoaded]=useState(''),[ready,setReady]=useState(null);
  const [code,setCode]=useState(''),[invite,setInvite]=useState(''),[signup,setSignup]=useState(false),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
@@ -39,23 +44,54 @@ export default function Family(){
   });
   return ()=>{mounted=false};
  },[user]);
- async function refresh(id){
+ async function refresh(id,quiet=false,isCurrent=()=>true){
   const request=++serial.current;
   const all=[];
   try{
    for(let start=0;;start+=500){
     const page=fail(await supabase.from('family_entries').select(entryColumns).eq('space_id',id).order('occurred_on',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).range(start,start+499));
-    if(serial.current!==request)return;
+    if(serial.current!==request||!isCurrent())return;
     all.push(...page);if(page.length<500)break;
    }
-   setRows(all);setLoaded(id);
-  }catch{if(serial.current===request){setLoaded('');setMsg('مقدرناش نحمّل الحركات. جرّب تحدّث الصفحة.');}}
+   setRows(previous=>sameList(previous,all)?previous:all);setLoaded(id);
+  }catch{if(!quiet&&isCurrent()&&serial.current===request){setLoaded('');setMsg('مقدرناش نحمّل الحركات. جرّب تحدّث الصفحة.');}}
  }
- useEffect(()=>{setLoaded('');if(user&&active)void refresh(active);return ()=>{serial.current++}},[user,active]);
  async function act(e,task,fallback){e?.preventDefault();if(busy)return;setBusy(true);setMsg('');try{await task()}catch{setMsg(fallback)}finally{setBusy(false)}}
  const space=spaces.find(x=>x.id===active),owner=space?.owner_id===user,member=space?.member_id===user;
  const shown=loaded===active?rows:[];
- const visible=!!space?.accepted_at && (member || (owner&&!space.revoked_at));
+ const visible=canRead(space,user);
+ useEffect(()=>{setLoaded('');if(user&&active&&visible)void refresh(active);return ()=>{serial.current++}},[user,active,visible]);
+ useEffect(()=>{
+  if(!user||ready!==user||busy)return;
+  let stopped=false,inFlight=false;
+  async function check(){
+   if(stopped||inFlight||document.visibilityState==='hidden')return;
+   inFlight=true;
+   try{
+    const latest=fail(await supabase.from('family_spaces').select(columns).order('created_at'));
+    if(stopped)return;
+    const selected=latest.find(x=>x.id===active);
+    setSpaces(previous=>sameList(previous,latest)?previous:latest);
+    if(!selected){
+     if(latest.length)setActive(latest[0].id);
+     else if(active)setActive('');
+    }
+    if(canRead(selected,user))await refresh(active,true,()=>!stopped);
+    else{setRows([]);setLoaded('');}
+   }catch{/* Keep the last successful view during a transient failure; retry next tick. */}
+   finally{inFlight=false;}
+  }
+  const timer=window.setInterval(check,15000);
+  window.addEventListener('focus',check);
+  document.addEventListener('visibilitychange',check);
+  return ()=>{
+   stopped=true;
+   window.clearInterval(timer);
+   window.removeEventListener('focus',check);
+   document.removeEventListener('visibilitychange',check);
+  };
+ },[user,ready,active,busy]);
+
  async function auth(e){
   const f=new FormData(e.currentTarget);
   return act(e,async()=>{
