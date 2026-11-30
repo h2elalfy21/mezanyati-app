@@ -14,15 +14,17 @@ const money=v=>(v/100).toLocaleString('ar-EG',{maximumFractionDigits:2});
 const currencyName=code=>currencyNames[code]||code;
 function fail(x){if(x.error)throw x.error;return x.data;}
 export default function Family(){
- const [user,setUser]=useState(undefined),[spaces,setSpaces]=useState([]),[active,setActive]=useState(''),[rows,setRows]=useState([]),[loaded,setLoaded]=useState(''),[ready,setReady]=useState(null);
+ const [account,setAccount]=useState(undefined),[spaces,setSpaces]=useState([]),[active,setActive]=useState(''),[rows,setRows]=useState([]),[loaded,setLoaded]=useState(''),[ready,setReady]=useState(null);
  const [code,setCode]=useState(''),[invite,setInvite]=useState(''),[signup,setSignup]=useState(false),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
  const serial=useRef(0);
+ const user=account===undefined?undefined:(account?.id||null);
+ const profile=account?.user_metadata?.family_profile;
  useEffect(()=>{
   setCode(new URLSearchParams(location.hash.slice(1)).get('invite')||sessionStorage.getItem('family-invite')||'');
-  if(!supabase){setUser(null);return;}
+  if(!supabase){setAccount(null);return;}
   let mounted=true;
-  supabase.auth.getSession().then(({data})=>{if(mounted)setUser(data.session?.user?.id||null)});
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{if(mounted)setUser(s?.user?.id||null)});
+  supabase.auth.getSession().then(({data})=>{if(mounted)setAccount(data.session?.user||null)});
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{if(mounted)setAccount(s?.user||null)});
   return ()=>{mounted=false;subscription.unsubscribe()};
  },[]);
  async function list(preferred){
@@ -67,6 +69,20 @@ export default function Family(){
     if(signup){const result=fail(await supabase.auth.signUp({...credentials,options:{emailRedirectTo:location.origin+'/family'}}));if(!result.session)setMsg('أكد بريدك من الرسالة، وبعدها ارجع لنفس رابط الدعوة وسجّل الدخول.');}
     else fail(await supabase.auth.signInWithPassword(credentials));
   },'التسجيل ما تمش. راجع البريد وكلمة السر وتأكيد البريد.');
+ }
+ async function saveProfile(e){
+  const f=new FormData(e.currentTarget),id=user;
+  await act(e,async()=>{
+   if(!account?.email_confirmed_at)return;
+   const name=String(f.get('profile_name')??'').trim();
+   const rawAge=String(f.get('profile_age')??'').trim().replace(/[٠-٩۰-۹]/g,d=>String('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(d)%10));
+   const age=rawAge===''?null:Number(rawAge);
+   if(!name||name.length>80||(age!==null&&(!/^\d+$/.test(rawAge)||!Number.isInteger(age)||age<1||age>120))){setMsg('اكتبي اسمك، ولو هتضيفي السن اكتبيه بالسنين من ١ لـ١٢٠.');return;}
+   const saved=fail(await supabase.auth.updateUser({data:{family_profile:{name,age}}})).user;
+   if(saved?.id!==id)throw Error('Profile not confirmed');
+   setAccount(current=>current?.id===id?saved:current);
+   setMsg('تم حفظ بياناتك.');
+  },'البيانات ما اتحفظتش. جرّبي تاني.');
  }
  async function newInvite(e){
   const el=e.currentTarget,f=new FormData(el);
@@ -121,6 +137,16 @@ export default function Family(){
   {supabase?<form onSubmit={auth}><label>البريد الإلكتروني<input required name="email" type="email" autoComplete="email"/></label><label>كلمة السر<input required name="password" type="password" autoComplete={signup?'new-password':'current-password'} minLength={signup?8:1}/></label><button disabled={busy}>{signup?'إنشاء الحساب':'دخول'}</button><button type="button" className="ghost" onClick={()=>setSignup(x=>!x)}>{signup?'عندي حساب':'إنشاء حساب جديد'}</button></form>:<p>تسجيل الدخول مش متاح حاليًا.</p>}</section>:<>
   <button type="button" className="ghost" disabled={busy} onClick={()=>act(null,async()=>{await supabase.auth.signOut();setRows([]);setSpaces([])},'الخروج ما تمش.')}>تسجيل خروج</button>
   {ready===user&&<>
+   {account?.email_confirmed_at&&(code||spaces.some(s=>s.member_id===user))&&
+    <details key={user+':'+(profile?.name?'saved':'new')} className="panel" open={!profile?.name?true:undefined}>
+     <summary>{profile?.name?'بياناتي الشخصية':'عرّفينا بنفسك'}</summary>
+     <p>اسمك والسن مش بيظهروا في سجل المصروف المشترك. تقدري تعدليهم من هنا في أي وقت.</p>
+     <form onSubmit={saveProfile}>
+      <label>الاسم<input name="profile_name" autoComplete="name" defaultValue={profile?.name??''} required maxLength={80}/></label>
+      <label>السن (اختياري)<input name="profile_age" inputMode="numeric" defaultValue={profile?.age??''} maxLength={3}/></label>
+      <button disabled={busy}>حفظ البيانات</button>
+     </form>
+    </details>}
    {code&&<section className="panel"><h2>دعوة متابعة المصروف</h2><p>بقبول الدعوة، صاحب الدعوة هيشوف حركات وفواتير السجل ده فقط، من غير ما يعدّل مصروفاتك. تقدري توقفي المشاركة في أي وقت من هنا.</p><form onSubmit={accept}><button disabled={busy}>أوافق وأقبل الدعوة</button><button type="button" className="ghost" onClick={()=>{setCode('');sessionStorage.removeItem('family-invite');history.replaceState(null,'',location.pathname)}}>مش دلوقتي</button></form></section>}
    {spaces.length>0&&<section className="panel"><label>اختار سجل المصروف<select value={active} onChange={e=>setActive(e.target.value)}>{spaces.map(s=><option key={s.id} value={s.id}>{s.label} {s.revoked_at?'· المشاركة متوقفة':!s.accepted_at?'· في انتظار القبول':''}</option>)}</select></label>
     {space&&!space.revoked_at&&<button type="button" className="ghost" disabled={busy} onClick={revoke}>{owner&&!space.accepted_at?'إلغاء الدعوة':'وقف المشاركة'}</button>}
