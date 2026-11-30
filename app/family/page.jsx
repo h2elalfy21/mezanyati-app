@@ -2,7 +2,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../../lib/supabase';
 import {Ledger} from './ledger';
-import {expenseCategories,formatExpense} from './categories.mjs';
+import {ExpenseDescriptionFields} from './expense-description-fields';
+import {formatExpense} from './categories.mjs';
 import './family.css';
 
 const columns='id,owner_id,member_id,label,accepted_at,revoked_at,invite_expires';
@@ -208,7 +209,7 @@ export default function Family(){
    {space&&visible&&<section className="panel ledger-account-page">
     {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download} memberView={memberView}>
      <details className="ledger-add"><summary>{owner?'تسجيل مدخول وصل لها':<><span aria-hidden="true">＋</span> إضافة مصروف</>}</summary>
-     <form key={active} onSubmit={add}>{!owner&&<label>بند المصروف<select required name="category" defaultValue=""><option value="" disabled>اختاري بند المصروف</option>{Object.entries(expenseCategories).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>}<label>البيان<input required name="description" maxLength={owner?300:275} placeholder={owner?undefined:'مثال: خضار السوق أو دواء من الصيدلية'}/></label><div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
+     <form key={active} onSubmit={add}>{owner?<label>البيان<input required name="description" maxLength={300}/></label>:<ExpenseDescriptionFields/>}<div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
      {!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button className={owner?'ledger-add-income':'ledger-add-expense'} disabled={busy}>تسجيل</button></form></details>
     </Ledger>:<p>جاري تحميل الحركات…</p>}
    </section>}

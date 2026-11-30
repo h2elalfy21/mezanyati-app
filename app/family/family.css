@@ -93,3 +93,19 @@ html[data-theme=light] .ledger-hero a { color: #125679; }
 .family-member .ledger-add summary::-webkit-details-marker { display:none; }
 .family-member .ledger-add summary span { padding-inline-end:3px; }
 .family-member .ledger-privacy p { color:var(--muted); }
+
+/* Spending insights use the existing family-ledger palette in both themes. */
+.ledger-insights { margin-block:16px; padding:clamp(12px,3vw,18px); border:1px solid var(--line); border-radius:15px; background:var(--field); }
+.ledger-insights h3,.ledger-insights p,.ledger-insights ul { margin:0; }
+.ledger-insights header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 12px; }
+.ledger-insights header p,.ledger-insights li small,.ledger-insights-comparison { color:var(--muted); font-size:.85rem; }
+.ledger-insights .ledger-insights-total,.ledger-insights .ledger-empty { margin-block:9px; }
+.ledger-insights ul { display:grid; gap:10px; padding:0; list-style:none; }
+.ledger-insights li>div:first-child { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 10px; font-size:.9rem; }
+.ledger-insight-track { background:var(--panel); border-radius:999px; height:7px; overflow:hidden; margin-block-start:5px; }
+.ledger-insight-track span { display:block; height:100%; background:var(--lo); border-radius:inherit; }
+.ledger-insights .ledger-insights-comparison { margin-block-start:11px; }
+.ledger-insights-warning { margin-block-start:12px; border:1px solid var(--lo-line); border-radius:10px; padding:10px; background:var(--lo-bg); color:var(--lo); }
+.ledger-insights-warning p { margin-block-start:4px; line-height:1.55; }
+.ledger-category-suggestion { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-block:5px 10px; color:var(--muted); font-size:.88rem; }
+.ledger-category-suggestion button.ledger-secondary { min-height:44px; }

@@ -3,6 +3,8 @@ import {useState} from 'react';
 import {entryDetails,expenseCategories,legacyCategory} from './categories.mjs';
 import {kindNames, minor, periodRows, summarize, workbook} from './report.mjs';
 
+import {SpendingInsights} from './spending-insights';
+
 const currencyNames={EGP:'جنيه مصري',AED:'درهم إماراتي',SAR:'ريال سعودي',USD:'دولار أمريكي'};
 const currencyName=code=>currencyNames[code]||code;
 const money=cents=>new Intl.NumberFormat('ar-EG',{maximumFractionDigits:2}).format(cents/100);
@@ -34,6 +36,7 @@ export function Ledger({space,rows,onReceipt,busy,children,memberView=false}){
     <div className="ledger-metric ledger-expense"><span>− المصروف</span><strong>{money(v.expense)}</strong><small>{currencyName(code)}</small></div>
     {!memberView&&<div className="ledger-metric"><span>{month?'صافي الفترة':'المتبقي'}</span><strong>{money(v.allowance-v.expense)}</strong><small>{currencyName(code)}</small></div>}
    </div>)}
+   <SpendingInsights rows={rows} month={month} memberView={memberView}/>
    {children}
    <div className="ledger-history-heading"><div><h3>{memberView?'آخر الحركات':'سجل الحركات'}</h3><p>عدد الحركات: {shown.length.toLocaleString('ar-EG')} · {period}</p></div><label>نوع الحركة<select value={kind} onChange={e=>{setKind(e.target.value);if(e.target.value==='allowance')setCategory('');}}><option value="">الكل</option><option value="allowance">مدخول</option><option value="expense">مصروف</option></select></label></div>
    {kind!=='allowance'&&<label className="ledger-category-filter">بند المصروف<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">كل البنود</option>{Object.entries(expenseCategories).map(([value,label])=><option key={value} value={value}>{label}</option>)}<option value={legacyCategory}>غير مصنّف</option></select></label>}
