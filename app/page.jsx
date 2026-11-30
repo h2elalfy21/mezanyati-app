@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
+import {defaultFamilyLanding} from './family/default-landing.mjs';
 import {ReceiptPanel,putReceipt,receiptError,receiptList} from './receipts';
 import {duplicateMatch,protectedTransactionId,transactionKey} from '../lib/duplicate-transactions.mjs';
 import {choosePaymentAccount,mergeInvoiceAmount,invoiceNote,debitFromBalances} from '../lib/receipt-payment.mjs';
@@ -167,6 +168,14 @@ export default function Home(){
   });
   return()=>{alive=false;subscription.unsubscribe()};
  },[]);
+ useEffect(()=>{
+  if(!userId)return;
+  const abort=new AbortController();
+  defaultFamilyLanding(supabase,userId,window.location.search,abort.signal).then(open=>{
+   if(open&&!abort.signal.aborted)window.location.replace('/family');
+  });
+  return ()=>abort.abort();
+ },[userId]);
  useEffect(()=>{
   if(!userId)return;
   let alive=true;

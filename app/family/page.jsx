@@ -61,6 +61,9 @@ export default function Family(){
  }
  async function act(e,task,fallback){e?.preventDefault();if(busy)return;setBusy(true);setMsg('');try{await task()}catch{setMsg(fallback)}finally{setBusy(false)}}
  const space=spaces.find(x=>x.id===active),owner=space?.owner_id===user,member=space?.member_id===user;
+ const memberView=!!(ready===user&&user&&member);
+ const ownAccounts=spaces.some(s=>s.owner_id===user);
+ const name=typeof profile?.name==='string'?profile.name.trim():'', firstName=name.split(/\s+/)[0];
  const shown=loaded===active?rows:[];
  const visible=canRead(space,user);
  useEffect(()=>{setLoaded('');if(user&&active&&visible)void refresh(active);return ()=>{serial.current++}},[user,active,visible]);
@@ -185,16 +188,33 @@ export default function Family(){
    setMsg(pending?'تم إلغاء الدعوة.':owns?'اتشال الحساب من قائمتك، من غير حذف بياناته.':'اتوقفت المشاركة.');
   },'التغيير ما تمّش. جرّب تاني.');
  }
- return <main dir="rtl" className="family-page">
-  <header className="ledger-hero"><a href="/">↩ ميزانيتي</a><h1>مصروف العيلة</h1><p>مصروف وفواتير كل واحدة في سجل منفصل عن ميزانيتك الشخصية.</p></header>
+ return <main dir="rtl" className={'family-page'+(memberView?' family-member':'')}>
+  <header className="ledger-hero"><a href={memberView?'/?view=personal':'/'}>{memberView?'↩ ميزانيتي الشخصية':'↩ ميزانيتي'}</a><h1>{memberView?'مصروفي':'مصروف العيلة'}</h1><p>{memberView?(firstName?'أهلًا يا '+firstName+'. ده سجل مصروفك.':'هنا تتابعي مصروفك وتضيفي الفواتير.'):'اختار حساب واحدة عشان تشوف سجلّها، من غير ما يختلط بميزانيتك الشخصية.'}</p></header>
   {msg&&<p role="status" className="family-status">{msg}</p>}
   {user===undefined?<p>جاري التحميل…</p>:!user? <section className="panel"><h2>{signup?'حساب جديد':'تسجيل الدخول'}</h2>
   {code&&<p>استخدمي نفس الإيميل اللي اتبعتت له الدعوة. المشاركة مش هتبدأ إلا بعد موافقتك.</p>}
   {supabase?<form onSubmit={auth}><label>البريد الإلكتروني<input required name="email" type="email" autoComplete="email"/></label><label>كلمة السر<input required name="password" type="password" autoComplete={signup?'new-password':'current-password'} minLength={signup?8:1}/></label><button disabled={busy}>{signup?'إنشاء الحساب':'دخول'}</button><button type="button" className="ghost" onClick={()=>setSignup(x=>!x)}>{signup?'عندي حساب':'إنشاء حساب جديد'}</button></form>:<p>تسجيل الدخول مش متاح حاليًا.</p>}</section>:<>
   <button type="button" className="ghost" disabled={busy} onClick={()=>act(null,async()=>{await supabase.auth.signOut();setRows([]);setSpaces([])},'الخروج ما تمش.')}>تسجيل خروج</button>
   {ready===user&&<>
+   {code&&<section className="panel"><h2>دعوة متابعة المصروف</h2><p>بقبول الدعوة، صاحب الدعوة هيشوف حركات وفواتير السجل ده فقط، من غير ما يعدّل مصروفاتك. تقدري توقفي المشاركة في أي وقت من هنا.</p><form onSubmit={accept}><button disabled={busy}>أوافق وأقبل الدعوة</button><button type="button" className="ghost" onClick={()=>{setCode('');sessionStorage.removeItem('family-invite');history.replaceState(null,'',location.pathname)}}>مش دلوقتي</button></form></section>}
+   {spaces.length>0&&(!memberView||spaces.length>1)&&<section className="panel ledger-picker" aria-labelledby="ledger-picker-title">
+    <h2 id="ledger-picker-title">حسابات العيلة</h2>
+    <div className="ledger-accounts">{spaces.map(s=><div className="ledger-account-card" key={s.id}><button type="button" aria-pressed={s.id===active} disabled={busy} onClick={()=>setActive(s.id)}>
+     <span className="ledger-initial" aria-hidden="true">{Array.from(s.label.trim())[0]||'•'}</span><span><strong>{s.label}</strong><small>{s.revoked_at?'المشاركة متوقفة':!s.accepted_at?'في انتظار القبول':'حساب مرتبط'}</small></span>
+    </button>
+    {s.owner_id===user&&<button type="button" className="ledger-remove" aria-label={(s.accepted_at?'إزالة الحساب':'إلغاء الدعوة')+' '+s.label} disabled={busy} onClick={()=>revoke(s)}>{s.accepted_at?'إزالة الحساب':'إلغاء الدعوة'}</button>}
+    </div>)}</div>
+   </section>}
+   {space&&visible&&<section className="panel ledger-account-page">
+    {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download} memberView={memberView}>
+     <details className="ledger-add"><summary>{owner?'تسجيل مدخول وصل لها':<><span aria-hidden="true">＋</span> إضافة مصروف</>}</summary>
+     <form key={active} onSubmit={add}>{!owner&&<label>بند المصروف<select required name="category" defaultValue=""><option value="" disabled>اختاري بند المصروف</option>{Object.entries(expenseCategories).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>}<label>البيان<input required name="description" maxLength={owner?300:275} placeholder={owner?undefined:'مثال: خضار السوق أو دواء من الصيدلية'}/></label><div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
+     {!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button className={owner?'ledger-add-income':'ledger-add-expense'} disabled={busy}>تسجيل</button></form></details>
+    </Ledger>:<p>جاري تحميل الحركات…</p>}
+   </section>}
+   {space&&!visible&&<section className="panel"><h2>{space.label}</h2><p>{space.revoked_at?'مشاركة الحساب متوقفة.':'هتشوف تفاصيل الحساب بعد قبول الدعوة.'}</p></section>}
    {account?.email_confirmed_at&&(code||spaces.some(s=>s.member_id===user))&&
-    <details key={user+':'+(profile?.name?'saved':'new')} className="panel" open={!profile?.name?true:undefined}>
+    <details key={user+':'+(profile?.name?'saved':'new')} className="panel" open={!memberView&&!profile?.name?true:undefined}>
      <summary>{profile?.name?'بياناتي الشخصية':'عرّفينا بنفسك'}</summary>
      <p>اسمك والسن مش بيظهروا في سجل المصروف المشترك. تقدري تعدليهم من هنا في أي وقت.</p>
      <form onSubmit={saveProfile}>
@@ -203,28 +223,11 @@ export default function Family(){
       <button disabled={busy}>حفظ البيانات</button>
      </form>
     </details>}
-   {code&&<section className="panel"><h2>دعوة متابعة المصروف</h2><p>بقبول الدعوة، صاحب الدعوة هيشوف حركات وفواتير السجل ده فقط، من غير ما يعدّل مصروفاتك. تقدري توقفي المشاركة في أي وقت من هنا.</p><form onSubmit={accept}><button disabled={busy}>أوافق وأقبل الدعوة</button><button type="button" className="ghost" onClick={()=>{setCode('');sessionStorage.removeItem('family-invite');history.replaceState(null,'',location.pathname)}}>مش دلوقتي</button></form></section>}
-   {spaces.length>0&&<section className="panel ledger-picker" aria-labelledby="ledger-picker-title">
-    <h2 id="ledger-picker-title">حسابات العيلة</h2>
-    <div className="ledger-accounts">{spaces.map(s=><div className="ledger-account-card" key={s.id}><button type="button" aria-pressed={s.id===active} disabled={busy} onClick={()=>setActive(s.id)}>
-     <span className="ledger-initial" aria-hidden="true">{Array.from(s.label.trim())[0]||'•'}</span><span><strong>{s.label}</strong><small>{s.revoked_at?'المشاركة متوقفة':!s.accepted_at?'في انتظار القبول':'حساب مرتبط'}</small></span>
-    </button>
-    {s.owner_id===user&&<button type="button" className="ledger-remove" aria-label={(s.accepted_at?'إزالة الحساب':'إلغاء الدعوة')+' '+s.label} disabled={busy} onClick={()=>revoke(s)}>{s.accepted_at?'إزالة الحساب':'إلغاء الدعوة'}</button>}
-    </div>)}</div>
-    {member&&!space.revoked_at&&<button type="button" className="ledger-secondary ledger-share-control" disabled={busy} onClick={()=>revoke(space)}>وقف المشاركة</button>}
-   </section>}
-   {space&&visible&&<section className="panel ledger-account-page">
-    {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download}>
-     <details className="ledger-add"><summary>{owner?'تسجيل مدخول وصل لها':'إضافة مصروف'}</summary>
-     <form key={active} onSubmit={add}>{!owner&&<label>بند المصروف<select required name="category" defaultValue=""><option value="" disabled>اختاري بند المصروف</option>{Object.entries(expenseCategories).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>}<label>البيان<input required name="description" maxLength={owner?300:275} placeholder={owner?undefined:'مثال: خضار السوق أو دواء من الصيدلية'}/></label><div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
-     {!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button className={owner?'ledger-add-income':'ledger-add-expense'} disabled={busy}>تسجيل</button></form></details>
-    </Ledger>:<p>جاري تحميل الحركات…</p>}
-   </section>}
-   {space&&!visible&&<section className="panel"><h2>{space.label}</h2><p>{space.revoked_at?'مشاركة الحساب متوقفة.':'هتشوف تفاصيل الحساب بعد قبول الدعوة.'}</p></section>}
-   <details className="panel" open={!spaces.length&&!code?true:undefined}><summary>دعوة واحدة من العيلة</summary><p>اعملي دعوة منفصلة لكل واحدة باستخدام بريدها. الرابط صالح ٧ أيام ويشتغل مع البريد ده بس، ومش بيتبعت تلقائي.</p>
+   {memberView&&<section className="panel ledger-privacy"><details><summary>خصوصية السجل</summary>{space.revoked_at?<p>المشاركة متوقفة، وبيانات السجل لسه عندك.</p>:<><p>المشاركة مع صاحب الدعوة تشمل السجل ده بس. ميزانيتك الشخصية منفصلة.</p><button type="button" className="ledger-secondary ledger-share-control" disabled={busy} onClick={()=>revoke(space)}>وقف المشاركة</button></>}</details></section>}
+   {(!code&&!memberView||ownAccounts)&&<details className="panel" open={!spaces.length&&!code?true:undefined}><summary>دعوة واحدة من العيلة</summary><p>اعملي دعوة منفصلة لكل واحدة باستخدام بريدها. الرابط صالح ٧ أيام ويشتغل مع البريد ده بس، ومش بيتبعت تلقائي.</p>
     <form onSubmit={newInvite}><label>اسم السجل<input required name="label" maxLength={80}/></label><label>بريد المدعوة<input required name="email" type="email" maxLength={254}/></label><button disabled={busy}>إنشاء رابط الدعوة</button></form>
     {invite&&spaces.some(s=>s.id===invite.id&&!s.accepted_at)&&<div><label>رابط الدعوة<input dir="ltr" value={invite.url} readOnly onFocus={e=>e.target.select()}/></label><button type="button" className="ghost" onClick={async()=>{try{await navigator.clipboard.writeText(invite.url);setMsg('الرابط اتنسخ.')}catch{setMsg('انسخ الرابط من الخانة.')}}}>نسخ الرابط</button></div>}
-   </details>
+   </details>}
   </>}
   </>}
  </main>

@@ -72,3 +72,24 @@ html[data-theme=light] .ledger-hero a { color: #125679; }
  .family-print-report thead { display:table-header-group; }
  .family-print-report tr { break-inside:avoid; }
 }
+
+/* Member landing: keep the personal and family ledgers visibly distinct. */
+.family-member { max-width: 670px; }
+.family-member .ledger-hero { padding-block: 19px; }
+.family-member .ledger-hero p { margin-block: 0; }
+.family-member .ledger-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.family-member .ledger-member-balance {
+ grid-column: 1 / -1; display:flex; align-items:center; justify-content:space-between; min-height: 112px;
+ background: linear-gradient(115deg,#086c5d,#163b50); border:1px solid #236c67; color:#fff; padding:14px 16px;
+}
+.ledger-member-balance span,.ledger-member-balance small,.ledger-member-balance svg { color:#c0efe3; }
+.ledger-member-balance strong { display:block; font-size:clamp(27px,7vw,38px); line-height:1.32; }
+.ledger-member-balance svg { flex:none; margin-inline-start:12px; }
+.family-member .ledger-add { border:0; padding:0; }
+.family-member .ledger-add summary {
+ min-height:46px; padding:8px 12px; border:1px solid #26907a; border-radius:11px;
+ background:#08735e; color:white; font-weight:800; text-align:center; list-style:none; cursor:pointer;
+}
+.family-member .ledger-add summary::-webkit-details-marker { display:none; }
+.family-member .ledger-add summary span { padding-inline-end:3px; }
+.family-member .ledger-privacy p { color:var(--muted); }
