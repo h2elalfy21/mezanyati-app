@@ -5,11 +5,13 @@ import {supabase} from '../../lib/supabase';
 const columns='id,owner_id,member_id,label,accepted_at,revoked_at,invite_expires';
 const entryColumns='id,kind,amount,currency,occurred_on,description,receipt_type';
 const allowed=['application/pdf','image/jpeg','image/png','image/webp'];
-const symbols=['EGP','AED','SAR','USD'];
+const familyCurrency='EGP';
+const currencyNames={EGP:'جنيه مصري',AED:'درهم إماراتي',SAR:'ريال سعودي',USD:'دولار أمريكي'};
 const dateKey=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const readBase64=file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
 const cents=v=>Math.round(Number(v)*100);
 const money=v=>(v/100).toLocaleString('ar-EG',{maximumFractionDigits:2});
+const currencyName=code=>currencyNames[code]||code;
 function fail(x){if(x.error)throw x.error;return x.data;}
 export default function Family(){
  const [user,setUser]=useState(undefined),[spaces,setSpaces]=useState([]),[active,setActive]=useState(''),[rows,setRows]=useState([]),[loaded,setLoaded]=useState(''),[ready,setReady]=useState(null);
@@ -56,7 +58,7 @@ export default function Family(){
  const visible=!!space?.accepted_at && (member || (owner&&!space.revoked_at));
  const totals=shown.reduce((out,row)=>{
   const v=out[row.currency]??={allowance:0,expense:0};v[row.kind]+=cents(row.amount);return out;
- },{});
+ },{[familyCurrency]:{allowance:0,expense:0}});
  async function auth(e){
   const f=new FormData(e.currentTarget);
   return act(e,async()=>{
@@ -91,7 +93,7 @@ export default function Family(){
     receipt=await readBase64(attachment);mime=attachment.type;
    }
    fail(await supabase.from('family_entries').insert({
-    space_id:id,kind:isOwner?'allowance':'expense',amount:String(f.get('amount')),currency:f.get('currency'),
+    space_id:id,kind:isOwner?'allowance':'expense',amount:String(f.get('amount')),currency:familyCurrency,
     occurred_on:f.get('date'),description:String(f.get('description')).trim(),receipt_data:receipt,receipt_type:mime
    }));
    el.reset();await refresh(id);setMsg('اتسجلت.');
@@ -123,10 +125,10 @@ export default function Family(){
    {spaces.length>0&&<section className="panel"><label>اختار سجل المصروف<select value={active} onChange={e=>setActive(e.target.value)}>{spaces.map(s=><option key={s.id} value={s.id}>{s.label} {s.revoked_at?'· المشاركة متوقفة':!s.accepted_at?'· في انتظار القبول':''}</option>)}</select></label>
     {space&&!space.revoked_at&&<button type="button" className="ghost" disabled={busy} onClick={revoke}>{owner&&!space.accepted_at?'إلغاء الدعوة':'وقف المشاركة'}</button>}
     {visible&&<>
-     {loaded===active?<div className="family-totals">{Object.entries(totals).map(([c,v])=><p key={c}><b>{c}</b> · وصل {money(v.allowance)} · اتصرف {money(v.expense)} · باقي {money(v.allowance-v.expense)}</p>)}</div>:<p>جاري تحميل الحركات…</p>}
-     <form key={active} onSubmit={add}><h3>{owner?'تسجيل مصروف وصل لها':'إضافة مصروف'}</h3><label>البيان<input required name="description" maxLength={300}/></label><div className="family-grid"><label>المبلغ<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>العملة<select name="currency" defaultValue="EGP">{symbols.map(c=><option key={c}>{c}</option>)}</select></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
+     {loaded===active?<div className="family-totals">{Object.entries(totals).map(([c,v])=><p key={c}><b>{currencyName(c)}</b> · وصل {money(v.allowance)} · اتصرف {money(v.expense)} · باقي {money(v.allowance-v.expense)}</p>)}</div>:<p>جاري تحميل الحركات…</p>}
+     <form key={active} onSubmit={add}><h3>{owner?'تسجيل مصروف وصل لها':'إضافة مصروف'}</h3><label>البيان<input required name="description" maxLength={300}/></label><div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
      {!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button disabled={busy}>تسجيل</button></form>
-     {loaded===active&&<ul className="family-history">{shown.map(r=><li key={r.id}><span><b>{r.description}</b><small>{r.occurred_on} · {r.kind==='allowance'?'مصروف وصل':'مصروف اتدفع'}</small></span><span>{money(cents(r.amount))} {r.currency}{r.receipt_type&&<button type="button" className="ghost" disabled={busy} onClick={()=>download(r.id)}>الفاتورة</button>}</span></li>)}{!shown.length&&<li>لسه مفيش حركات.</li>}</ul>}
+     {loaded===active&&<ul className="family-history">{shown.map(r=><li key={r.id}><span><b>{r.description}</b><small>{r.occurred_on} · {r.kind==='allowance'?'مصروف وصل':'مصروف اتدفع'}</small></span><span>{money(cents(r.amount))} {currencyName(r.currency)}{r.receipt_type&&<button type="button" className="ghost" disabled={busy} onClick={()=>download(r.id)}>الفاتورة</button>}</span></li>)}{!shown.length&&<li>لسه مفيش حركات.</li>}</ul>}
     </>}
    </section>}
    <details className="panel" open={!spaces.length&&!code?true:undefined}><summary>دعوة واحدة من العيلة</summary><p>اعملي دعوة منفصلة لكل واحدة باستخدام بريدها. الرابط صالح ٧ أيام ويشتغل مع البريد ده بس، ومش بيتبعت تلقائي.</p>
