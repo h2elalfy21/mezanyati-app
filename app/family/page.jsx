@@ -16,12 +16,13 @@ function canRead(space,user){
  return !!space?.accepted_at && (space.member_id===user || (space.owner_id===user&&!space.revoked_at));
 }
 function shownSpaces(list,user){return list.filter(s=>s.owner_id!==user||!s.revoked_at);}
-function sameList(a,b){return a.length===b.length&&a.every((row,i)=>Object.keys(row).every(k=>row[k]===b[i][k]));}
+function sameList(a,b){return a.length===b.length&&a.every((row,i)=>Object.keys(row).length===Object.keys(b[i]).length&&Object.keys(row).every(k=>row[k]===b[i][k]));}
 
 export default function Family(){
  const [account,setAccount]=useState(undefined),[spaces,setSpaces]=useState([]),[active,setActive]=useState(''),[rows,setRows]=useState([]),[loaded,setLoaded]=useState(''),[ready,setReady]=useState(null);
  const [code,setCode]=useState(''),[invite,setInvite]=useState(''),[signup,setSignup]=useState(false),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
- const serial=useRef(0);
+ const serial=useRef(0),transferRequest=useRef(null);
+ const [transfers,setTransfers]=useState(false),[transferTo,setTransferTo]=useState(''),[targetRows,setTargetRows]=useState(null),[transferAmount,setTransferAmount]=useState(''),[transferDate,setTransferDate]=useState(dateKey());
  const user=account===undefined?undefined:(account?.id||null);
  const profile=account?.user_metadata?.family_profile;
  useEffect(()=>{
@@ -38,7 +39,7 @@ export default function Family(){
  }
  useEffect(()=>{
   let mounted=true;
-  setReady(null);setSpaces([]);setActive('');setLoaded('');setRows([]);setInvite('');
+  setTransfers(false);setReady(null);setSpaces([]);setActive('');setLoaded('');setRows([]);setInvite('');
   if(user)supabase.from('family_spaces').select(columns).order('created_at').then(result=>{
    if(!mounted)return;
    if(result.error){setMsg('قسم العيلة لسه مش متاح. جرّب بعد تفعيله.');return;}
@@ -49,14 +50,17 @@ export default function Family(){
  },[user]);
  async function refresh(id,quiet=false,isCurrent=()=>true){
   const request=++serial.current;
-  const all=[];
+  const all=[];let supported=true;
   try{
    for(let start=0;;start+=500){
-    const page=fail(await supabase.from('family_entries').select(entryColumns).eq('space_id',id).order('occurred_on',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).range(start,start+499));
+    const query=cols=>supabase.from('family_entries').select(cols).eq('space_id',id).order('occurred_on',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).range(start,start+499);
+    let result=await query(entryColumns+(supported?',transfer_recorded':''));
+    if(start===0&&['42703','PGRST204'].includes(result.error?.code)){supported=false;result=await query(entryColumns);}
+    const page=fail(result);
     if(serial.current!==request||!isCurrent())return;
     all.push(...page);if(page.length<500)break;
    }
-   setRows(previous=>sameList(previous,all)?previous:all);setLoaded(id);
+   setTransfers(supported);setRows(previous=>sameList(previous,all)?previous:all);setLoaded(id);
   }catch{if(!quiet&&isCurrent()&&serial.current===request){setLoaded('');setMsg('مقدرناش نحمّل الحركات. جرّب تحدّث الصفحة.');}}
  }
  async function act(e,task,fallback){e?.preventDefault();if(busy)return;setBusy(true);setMsg('');try{await task()}catch{setMsg(fallback)}finally{setBusy(false)}}
@@ -66,6 +70,20 @@ export default function Family(){
  const name=typeof profile?.name==='string'?profile.name.trim():'', firstName=name.split(/\s+/)[0];
  const shown=loaded===active?rows:[];
  const visible=canRead(space,user);
+ const recipients=spaces.filter(s=>s.id!==active&&s.owner_id===user&&s.member_id&&canRead(s,user));
+ const validTarget=recipients.some(s=>s.id===transferTo);
+ const matches=(list,kind)=>list?.filter(r=>r.kind===kind&&r.currency==='EGP'&&r.occurred_on===transferDate&&Number(r.amount)===Number(transferAmount))||[];
+ const matchingOut=matches(shown,'expense'),matchingIn=matches(targetRows,'allowance');
+ useEffect(()=>{
+  setTargetRows(null);
+  if(!owner||!transfers||!validTarget||!transferAmount||!transferDate)return;
+  let live=true;
+  supabase.from('family_entries').select(entryColumns+',transfer_recorded').eq('space_id',transferTo).eq('kind','allowance').eq('currency','EGP').eq('occurred_on',transferDate).eq('amount',transferAmount).order('created_at').then(result=>{
+   if(live&&!result.error)setTargetRows(result.data);
+  });
+  return ()=>{live=false};
+ },[user,owner,transfers,active,transferTo,validTarget,transferDate,transferAmount]);
+ useEffect(()=>{setTransferTo('');setTransferAmount('');setTransferDate(dateKey());transferRequest.current=null;},[user,active]);
  useEffect(()=>{setLoaded('');if(user&&active&&visible)void refresh(active);return ()=>{serial.current++}},[user,active,visible]);
  useEffect(()=>{
   if(!user||ready!==user||busy)return;
@@ -155,6 +173,20 @@ export default function Family(){
    el.reset();await refresh(id);setMsg('اتسجلت.');
   },'الحركة ما اتحفظتش. جرّب تاني.');
  }
+ async function recordTransfer(e){
+  const form=e.currentTarget,f=new FormData(form);
+  await act(e,async()=>{
+   if(!owner||!visible||!validTarget||!transfers||!targetRows)return;
+   const out=String(f.get('existing_out')||''),incoming=String(f.get('existing_in')||'');
+   if(!window.confirm('تسجيل تحويل عائلي من '+space.label+' إلى '+recipients.find(s=>s.id===transferTo).label+' بقيمة '+transferAmount+' جنيه؟ القيد الموجود مش هيتكرر.'))return;
+   const args={p_from:active,p_to:transferTo,p_amount:transferAmount,p_date:transferDate,p_existing_out:out||null,p_existing_in:incoming||null};
+   const key=JSON.stringify(args);
+   if(transferRequest.current?.key!==key)transferRequest.current={key,id:crypto.randomUUID()};
+   fail(await supabase.rpc('family_record_transfer',{p_request:transferRequest.current.id,...args}));
+   transferRequest.current=null;setTransferTo('');setTransferAmount('');form.reset();await refresh(active);
+   setMsg('التحويل اتسجل في الحسابين من غير تكرار.');
+  },'التحويل ما اتحفظش. راجع القيد الموجود في الحسابين وتأكد إن المشاركة لسه شغالة.');
+ }
  async function download(rowId){
   await act(null,async()=>{
    const item=fail(await supabase.from('family_entries').select('receipt_data,receipt_type').eq('id',rowId).eq('space_id',active).single());
@@ -210,6 +242,14 @@ export default function Family(){
      <details className="ledger-add"><summary>{owner?'تسجيل مدخول وصل لها':<><span aria-hidden="true">＋</span> إضافة مصروف</>}</summary>
      <form key={active} onSubmit={add}>{!owner&&<label>بند المصروف<select required name="category" defaultValue=""><option value="" disabled>اختاري بند المصروف</option>{Object.entries(expenseCategories).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>}<label>البيان<input required name="description" maxLength={owner?300:275} placeholder={owner?undefined:'مثال: خضار السوق أو دواء من الصيدلية'}/></label><div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
      {!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button className={owner?'ledger-add-income':'ledger-add-expense'} disabled={busy}>تسجيل</button></form></details>
+     {owner&&transfers&&recipients.length>0&&<details className="ledger-add"><summary>تحويل بين حسابين من العيلة</summary>
+      <form onSubmit={recordTransfer}><label>الحساب المستلم<select value={transferTo} onChange={e=>setTransferTo(e.target.value)} required><option value="">اختار الحساب</option>{recipients.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
+      <div className="family-grid"><label>المبلغ بالجنيه<input type="number" min=".01" step=".01" max="999999999999.99" value={transferAmount} onChange={e=>setTransferAmount(e.target.value)} required/></label><label>تاريخ التحويل<input type="date" value={transferDate} onChange={e=>setTransferDate(e.target.value)} required/></label></div>
+      <p>ده بيسجل حركة حصلت بالفعل، مش بيحوّل فلوس. لو القيد موجود، اختاره بدل ما تضيف حركة جديدة.</p>
+      {matchingOut.length>0&&<label>الخروج المسجل<select name="existing_out" key={'out'+transferDate+transferAmount} defaultValue="" required><option value="">اختار القيد اللي يخص التحويل</option>{matchingOut.map(r=><option key={r.id} value={r.id} disabled={r.transfer_recorded}>{r.description.replace(/^\[MEZ:[^\]]+\]\n/,'')}{r.transfer_recorded?' (مرتبط بالفعل)':''}</option>)}</select></label>}
+      {matchingIn.length>0&&<label>الدخل المسجل<select name="existing_in" key={'in'+transferTo+transferDate+transferAmount} defaultValue="" required><option value="">اختار القيد اللي يخص التحويل</option>{matchingIn.map(r=><option key={r.id} value={r.id} disabled={r.transfer_recorded}>{r.description}{r.transfer_recorded?' (مرتبط بالفعل)':''}</option>)}</select></label>}
+      <button disabled={busy||!validTarget||!targetRows||!transferAmount||!transferDate}>سجّل التحويل في الحسابين</button></form>
+     </details>}
     </Ledger>:<p>جاري تحميل الحركات…</p>}
    </section>}
    {space&&!visible&&<section className="panel"><h2>{space.label}</h2><p>{space.revoked_at?'مشاركة الحساب متوقفة.':'هتشوف تفاصيل الحساب بعد قبول الدعوة.'}</p></section>}
