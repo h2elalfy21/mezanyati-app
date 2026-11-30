@@ -43,6 +43,7 @@ html[data-theme=light] .ledger-hero a { color: #125679; }
 .ledger-add .ledger-add-income { color:var(--li); background:var(--li-bg);border:1px solid var(--li-line);border-radius:10px;padding:8px 14px;min-height:44px; }
 .ledger-add .ledger-add-expense { color:var(--lo); background:var(--lo-bg);border:1px solid var(--lo-line);border-radius:10px;padding:8px 14px;min-height:44px; }
 .ledger-history-heading h3 { margin:0; }
+.ledger-category-filter { display:block; max-width:215px; margin-block-start:8px; }
 .ledger-exports { display:flex; gap:8px; flex-wrap:wrap; margin-block:10px; }
 .family-page .ledger-secondary,.family-page .ledger-receipt,.family-page .ghost { background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:9px;min-height:44px;padding:6px 10px; }
 .family-page .ledger-secondary { font-weight:700; }
