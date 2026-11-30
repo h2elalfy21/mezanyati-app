@@ -1,17 +1,15 @@
 'use client'
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../../lib/supabase';
+import {Ledger} from './ledger';
+import './family.css';
 
 const columns='id,owner_id,member_id,label,accepted_at,revoked_at,invite_expires';
 const entryColumns='id,kind,amount,currency,occurred_on,description,receipt_type';
 const allowed=['application/pdf','image/jpeg','image/png','image/webp'];
 const familyCurrency='EGP';
-const currencyNames={EGP:'جنيه مصري',AED:'درهم إماراتي',SAR:'ريال سعودي',USD:'دولار أمريكي'};
 const dateKey=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const readBase64=file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
-const cents=v=>Math.round(Number(v)*100);
-const money=v=>(v/100).toLocaleString('ar-EG',{maximumFractionDigits:2});
-const currencyName=code=>currencyNames[code]||code;
 function fail(x){if(x.error)throw x.error;return x.data;}
 export default function Family(){
  const [account,setAccount]=useState(undefined),[spaces,setSpaces]=useState([]),[active,setActive]=useState(''),[rows,setRows]=useState([]),[loaded,setLoaded]=useState(''),[ready,setReady]=useState(null);
@@ -58,9 +56,6 @@ export default function Family(){
  const space=spaces.find(x=>x.id===active),owner=space?.owner_id===user,member=space?.member_id===user;
  const shown=loaded===active?rows:[];
  const visible=!!space?.accepted_at && (member || (owner&&!space.revoked_at));
- const totals=shown.reduce((out,row)=>{
-  const v=out[row.currency]??={allowance:0,expense:0};v[row.kind]+=cents(row.amount);return out;
- },{[familyCurrency]:{allowance:0,expense:0}});
  async function auth(e){
   const f=new FormData(e.currentTarget);
   return act(e,async()=>{
@@ -130,7 +125,7 @@ export default function Family(){
   await act(null,async()=>{fail(await supabase.rpc('family_revoke',{p_id:active}));setInvite('');setRows([]);setLoaded('');await list();if(member)await refresh(active);setMsg('اتوقفت المشاركة.');},'ملحقناش نوقف المشاركة. جرّب تاني.');
  }
  return <main dir="rtl" className="family-page">
-  <header><a href="/">ميزانيتي</a><h1>مصروف العيلة</h1><p>مصروف وفواتير كل واحدة في سجل منفصل عن ميزانيتك الشخصية.</p></header>
+  <header className="ledger-hero"><a href="/">↩ ميزانيتي</a><h1>مصروف العيلة</h1><p>مصروف وفواتير كل واحدة في سجل منفصل عن ميزانيتك الشخصية.</p></header>
   {msg&&<p role="status" className="family-status">{msg}</p>}
   {user===undefined?<p>جاري التحميل…</p>:!user? <section className="panel"><h2>{signup?'حساب جديد':'تسجيل الدخول'}</h2>
   {code&&<p>استخدمي نفس الإيميل اللي اتبعتت له الدعوة. المشاركة مش هتبدأ إلا بعد موافقتك.</p>}
@@ -148,15 +143,21 @@ export default function Family(){
      </form>
     </details>}
    {code&&<section className="panel"><h2>دعوة متابعة المصروف</h2><p>بقبول الدعوة، صاحب الدعوة هيشوف حركات وفواتير السجل ده فقط، من غير ما يعدّل مصروفاتك. تقدري توقفي المشاركة في أي وقت من هنا.</p><form onSubmit={accept}><button disabled={busy}>أوافق وأقبل الدعوة</button><button type="button" className="ghost" onClick={()=>{setCode('');sessionStorage.removeItem('family-invite');history.replaceState(null,'',location.pathname)}}>مش دلوقتي</button></form></section>}
-   {spaces.length>0&&<section className="panel"><label>اختار سجل المصروف<select value={active} onChange={e=>setActive(e.target.value)}>{spaces.map(s=><option key={s.id} value={s.id}>{s.label} {s.revoked_at?'· المشاركة متوقفة':!s.accepted_at?'· في انتظار القبول':''}</option>)}</select></label>
-    {space&&!space.revoked_at&&<button type="button" className="ghost" disabled={busy} onClick={revoke}>{owner&&!space.accepted_at?'إلغاء الدعوة':'وقف المشاركة'}</button>}
-    {visible&&<>
-     {loaded===active?<div className="family-totals">{Object.entries(totals).map(([c,v])=><p key={c}><b>{currencyName(c)}</b> · وصل {money(v.allowance)} · اتصرف {money(v.expense)} · باقي {money(v.allowance-v.expense)}</p>)}</div>:<p>جاري تحميل الحركات…</p>}
-     <form key={active} onSubmit={add}><h3>{owner?'تسجيل مصروف وصل لها':'إضافة مصروف'}</h3><label>البيان<input required name="description" maxLength={300}/></label><div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
-     {!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button disabled={busy}>تسجيل</button></form>
-     {loaded===active&&<ul className="family-history">{shown.map(r=><li key={r.id}><span><b>{r.description}</b><small>{r.occurred_on} · {r.kind==='allowance'?'مصروف وصل':'مصروف اتدفع'}</small></span><span>{money(cents(r.amount))} {currencyName(r.currency)}{r.receipt_type&&<button type="button" className="ghost" disabled={busy} onClick={()=>download(r.id)}>الفاتورة</button>}</span></li>)}{!shown.length&&<li>لسه مفيش حركات.</li>}</ul>}
-    </>}
+   {spaces.length>0&&<section className="panel ledger-picker" aria-labelledby="ledger-picker-title">
+    <h2 id="ledger-picker-title">حسابات العيلة</h2>
+    <div className="ledger-accounts">{spaces.map(s=><button type="button" key={s.id} aria-pressed={s.id===active} disabled={busy} onClick={()=>setActive(s.id)}>
+     <span className="ledger-initial" aria-hidden="true">{Array.from(s.label.trim())[0]||'•'}</span><span><strong>{s.label}</strong><small>{s.revoked_at?'المشاركة متوقفة':!s.accepted_at?'في انتظار القبول':'حساب مرتبط'}</small></span>
+    </button>)}</div>
+    {space&&!space.revoked_at&&<button type="button" className="ledger-secondary ledger-share-control" disabled={busy} onClick={revoke}>{owner&&!space.accepted_at?'إلغاء الدعوة':'وقف المشاركة'}</button>}
    </section>}
+   {space&&visible&&<section className="panel ledger-account-page">
+    {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download}>
+     <details className="ledger-add"><summary>{owner?'تسجيل مدخول وصل لها':'إضافة مصروف'}</summary>
+     <form key={active} onSubmit={add}><label>البيان<input required name="description" maxLength={300}/></label><div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
+     {!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button className={owner?'ledger-add-income':'ledger-add-expense'} disabled={busy}>تسجيل</button></form></details>
+    </Ledger>:<p>جاري تحميل الحركات…</p>}
+   </section>}
+   {space&&!visible&&<section className="panel"><h2>{space.label}</h2><p>{space.revoked_at?'مشاركة الحساب متوقفة.':'هتشوف تفاصيل الحساب بعد قبول الدعوة.'}</p></section>}
    <details className="panel" open={!spaces.length&&!code?true:undefined}><summary>دعوة واحدة من العيلة</summary><p>اعملي دعوة منفصلة لكل واحدة باستخدام بريدها. الرابط صالح ٧ أيام ويشتغل مع البريد ده بس، ومش بيتبعت تلقائي.</p>
     <form onSubmit={newInvite}><label>اسم السجل<input required name="label" maxLength={80}/></label><label>بريد المدعوة<input required name="email" type="email" maxLength={254}/></label><button disabled={busy}>إنشاء رابط الدعوة</button></form>
     {invite&&<div><label>رابط الدعوة<input dir="ltr" value={invite} readOnly onFocus={e=>e.target.select()}/></label><button type="button" className="ghost" onClick={async()=>{try{await navigator.clipboard.writeText(invite);setMsg('الرابط اتنسخ.')}catch{setMsg('انسخ الرابط من الخانة.')}}}>نسخ الرابط</button></div>}

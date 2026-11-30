@@ -1,0 +1,70 @@
+.family-page {
+ max-width: 970px;
+ --li: #67e4b4; --li-bg: #123b36; --li-line: #367b68;
+ --lo: #ffafb4; --lo-bg: #422934; --lo-line: #8c5665;
+}
+html[data-theme=light] .family-page {
+ --li: #116247; --li-bg: #e6f6ed; --li-line: #8dbfa9;
+ --lo: #972e48; --lo-bg: #fcecf0; --lo-line: #daa4af;
+}
+.family-page .ledger-hero {
+ border: 1px solid var(--line); border-radius: 24px;
+ background: radial-gradient(ellipse at 85% 0,var(--card-gloss,var(--field)),transparent 75%),var(--panel);
+ padding: clamp(18px,5vw,34px);
+}
+.ledger-hero a { color: var(--mint); text-decoration: none; font-weight: 750; }
+html[data-theme=light] .ledger-hero a { color: #125679; }
+.ledger-hero h1 { margin: .35em 0 .15em; font-size: clamp(30px,7vw,48px); }
+.ledger-hero p,.ledger-history-heading p,.ledger-accounts small,.ledger-metric small,.ledger-row-description small,.ledger-empty { color: var(--muted); }
+.ledger-accounts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); gap: 8px; margin-block: 13px; }
+.family-page .ledger-accounts button { width: 100%; display:flex; align-items:center; gap:8px; padding:9px 10px; min-height:66px; border:1px solid var(--line); background:var(--field); color:var(--text); border-radius:13px; text-align:start; }
+.family-page .ledger-accounts button[aria-pressed=true] { background:var(--active-fill); border-color:var(--active-line); color:var(--active-ink); }
+.ledger-accounts button strong,.ledger-accounts small { display:block; overflow-wrap:anywhere; }
+.ledger-accounts button small { font-size:11px; }
+.ledger-initial { display:grid; place-items:center; width:34px;height:34px;flex:none;border-radius:10px;background:var(--panel);border:1px solid var(--line); }
+.ledger-heading,.ledger-history-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; }
+.ledger-heading label,.ledger-history-heading label { min-width:114px; max-width:49%; }
+.ledger-heading h2 { font-size:clamp(21px,5vw,30px); overflow-wrap:anywhere; }
+.ledger-overline,.ledger-history-heading p { margin:0; font-size:12px; }
+.ledger-overline { color:var(--muted); }
+.ledger-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin-block:14px; }
+.ledger-metric { min-width:0; display:grid; align-content:start; gap:4px; background:var(--field); border:1px solid var(--line); border-radius:12px; padding:clamp(7px,2.5vw,14px); }
+.ledger-metric span,.ledger-metric small { font-size:clamp(10px,3vw,13px); }
+.ledger-metric strong,.ledger-row-amount { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.ledger-metric strong { font-size:clamp(15px,4vw,24px); }
+.ledger-allowance { --ledger-flow:var(--li); --ledger-flow-bg:var(--li-bg); --ledger-flow-line:var(--li-line); }
+.ledger-expense { --ledger-flow:var(--lo); --ledger-flow-bg:var(--lo-bg); --ledger-flow-line:var(--lo-line); }
+.ledger-metric:is(.ledger-allowance,.ledger-expense) { color:var(--ledger-flow); background:var(--ledger-flow-bg); border-color:var(--ledger-flow-line); }
+.ledger-add { border:1px solid var(--line); border-radius:12px; padding:9px 12px; margin-block:14px; }
+.ledger-add summary { min-height:33px; align-content:center; }
+.ledger-add .ledger-add-income { color:var(--li); background:var(--li-bg);border:1px solid var(--li-line);border-radius:10px;padding:8px 14px;min-height:44px; }
+.ledger-add .ledger-add-expense { color:var(--lo); background:var(--lo-bg);border:1px solid var(--lo-line);border-radius:10px;padding:8px 14px;min-height:44px; }
+.ledger-history-heading h3 { margin:0; }
+.ledger-exports { display:flex; gap:8px; flex-wrap:wrap; margin-block:10px; }
+.family-page .ledger-secondary,.family-page .ledger-receipt,.family-page .ghost { background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:9px;min-height:44px;padding:6px 10px; }
+.family-page .ledger-secondary { font-weight:700; }
+.family-page .ledger-share-control { font-weight:500; }
+.ledger-rows { padding:0; margin:0; list-style:none; display:grid; gap:7px; }
+.ledger-rows li { display:grid; grid-template-columns:28px minmax(0,1fr) minmax(66px,auto); align-items:start; gap:8px; padding:11px 9px; background:var(--field); border:1px solid var(--line); border-inline-start:3px solid var(--ledger-flow-line); border-radius:11px; }
+.ledger-sign { display:grid; place-items:center; background:var(--ledger-flow-bg); color:var(--ledger-flow); width:27px;height:27px;border-radius:8px;font-weight:800; }
+.ledger-row-description,.ledger-row-amount { min-width:0;overflow-wrap:anywhere; }
+.ledger-row-description small,.ledger-row-amount small { display:block;font-size:11px; }
+.ledger-row-amount { color:var(--ledger-flow);text-align:end;font-weight:800;max-width:125px; }
+.family-page .ledger-receipt { display:block; margin-top:5px; font-size:12px; }
+.ledger-empty { padding-block:12px; text-align:center; }
+.family-print-report { display:none; }
+@media(max-width:420px){.family-page .panel {padding:13px;}.ledger-accounts {grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));}}
+@media print {
+ body:has(.family-print-report) { background:#fff!important; color:#172438!important; color-scheme:light; }
+ body:has(.family-print-report) :is(.family-page,.ledger-account-page) { border:0;margin:0;padding:0;max-width:none; display:block;background:white; }
+ .family-page:has(.family-print-report)>:not(.ledger-account-page),.ledger-account-page:has(.family-print-report)>:not(.family-print-report),body:has(.family-print-report) nextjs-portal { display:none!important; }
+ .family-print-report { display:block; font:10pt/1.5 system-ui,sans-serif; color:#172438; }
+ .family-print-report header { break-inside:avoid; margin-bottom:14px; }
+ .family-print-report h1 { font-size:20pt; margin:0 0 4px; }
+ .family-print-report p { margin:3px 0; }
+ .family-print-report table { width:100%;border-collapse:collapse; }
+ .family-print-report th,.family-print-report td { text-align:start; padding:5px; border-bottom:1px solid #8d9bad; overflow-wrap:anywhere; }
+ .family-print-report th:nth-child(3) { width:36%; }
+ .family-print-report thead { display:table-header-group; }
+ .family-print-report tr { break-inside:avoid; }
+}
