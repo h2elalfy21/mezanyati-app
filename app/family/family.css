@@ -21,6 +21,9 @@ html[data-theme=light] .ledger-hero a { color: #125679; }
 .family-page .ledger-accounts button[aria-pressed=true] { background:var(--active-fill); border-color:var(--active-line); color:var(--active-ink); }
 .ledger-accounts button strong,.ledger-accounts small { display:block; overflow-wrap:anywhere; }
 .ledger-accounts button small { font-size:11px; }
+.ledger-account-card { min-width:0; }
+.family-page .ledger-accounts .ledger-remove { justify-content:center; min-height:44px; margin-top:4px; padding:5px 4px; font-size:12px; font-weight:700; border:1px solid transparent; background:transparent; color:var(--lo); }
+.family-page .ledger-accounts .ledger-remove:is(:hover,:focus-visible) { background:var(--lo-bg); border-color:var(--lo-line); }
 .ledger-initial { display:grid; place-items:center; width:34px;height:34px;flex:none;border-radius:10px;background:var(--panel);border:1px solid var(--line); }
 .ledger-heading,.ledger-history-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; }
 .ledger-heading label,.ledger-history-heading label { min-width:114px; max-width:49%; }

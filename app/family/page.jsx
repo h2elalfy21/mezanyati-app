@@ -14,6 +14,7 @@ function fail(x){if(x.error)throw x.error;return x.data;}
 function canRead(space,user){
  return !!space?.accepted_at && (space.member_id===user || (space.owner_id===user&&!space.revoked_at));
 }
+function shownSpaces(list,user){return list.filter(s=>s.owner_id!==user||!s.revoked_at);}
 function sameList(a,b){return a.length===b.length&&a.every((row,i)=>Object.keys(row).every(k=>row[k]===b[i][k]));}
 
 export default function Family(){
@@ -31,7 +32,7 @@ export default function Family(){
   return ()=>{mounted=false;subscription.unsubscribe()};
  },[]);
  async function list(preferred){
-  const list=fail(await supabase.from('family_spaces').select(columns).order('created_at'));
+  const list=shownSpaces(fail(await supabase.from('family_spaces').select(columns).order('created_at')),user);
   setSpaces(list);setActive(current=>preferred|| (list.some(x=>x.id===current)?current:(list[0]?.id||'')));
  }
  useEffect(()=>{
@@ -40,7 +41,8 @@ export default function Family(){
   if(user)supabase.from('family_spaces').select(columns).order('created_at').then(result=>{
    if(!mounted)return;
    if(result.error){setMsg('قسم العيلة لسه مش متاح. جرّب بعد تفعيله.');return;}
-   setSpaces(result.data);setActive(result.data[0]?.id||'');setReady(user);
+   const list=shownSpaces(result.data,user);
+   setSpaces(list);setActive(list[0]?.id||'');setReady(user);
   });
   return ()=>{mounted=false};
  },[user]);
@@ -68,7 +70,7 @@ export default function Family(){
    if(stopped||inFlight||document.visibilityState==='hidden')return;
    inFlight=true;
    try{
-    const latest=fail(await supabase.from('family_spaces').select(columns).order('created_at'));
+    const latest=shownSpaces(fail(await supabase.from('family_spaces').select(columns).order('created_at')),user);
     if(stopped)return;
     const selected=latest.find(x=>x.id===active);
     setSpaces(previous=>sameList(previous,latest)?previous:latest);
@@ -120,7 +122,7 @@ export default function Family(){
   await act(e,async()=>{
    const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');
    const id=fail(await supabase.rpc('family_invite',{p_label:f.get('label'),p_email:f.get('email'),p_code:token}));
-   setInvite(location.origin+'/family#invite='+token);el.reset();
+   setInvite({id,url:location.origin+'/family#invite='+token});el.reset();
    await list(id);
   },'الدعوة ما اتعملتش. استخدم بريد مختلف عن بريد حسابك.');
  }
@@ -156,9 +158,28 @@ export default function Family(){
    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   },'الفاتورة مش متاحة للحساب ده أو الرابط اتقفل.');
  }
- async function revoke(){
-  if(!confirm(owner?'تلغي الدعوة أو توقف متابعتك؟ البيانات بتفضل عند صاحبة الحساب.':'توقفي مشاركة الحركات والفواتير؟ هتفضل بياناتك متاحة ليكي.'))return;
-  await act(null,async()=>{fail(await supabase.rpc('family_revoke',{p_id:active}));setInvite('');setRows([]);setLoaded('');await list();if(member)await refresh(active);setMsg('اتوقفت المشاركة.');},'ملحقناش نوقف المشاركة. جرّب تاني.');
+ async function revoke(target){
+  if(busy||!target||target.revoked_at)return;
+  const owns=target.owner_id===user, belongs=target.member_id===user, pending=owns&&!target.accepted_at;
+  if(!owns&&!belongs)return;
+  const prompt=pending
+   ? 'إلغاء دعوة «'+target.label+'»؟ الرابط هيبطل يشتغل. لو الدعوة اتقبلت للتو، المشاركة هتتوقف من غير حذف البيانات.'
+   : owns?'إزالة «'+target.label+'» من حسابات العيلة؟ مش هتشوف حركاته وفواتيره تاني، وحساب صاحبته وبياناتها هيفضلوا موجودين.'
+   : 'توقفي مشاركة حركات وفواتير «'+target.label+'»؟ هتفضل بياناتك متاحة ليكي.';
+  if(!window.confirm(prompt))return;
+  await act(null,async()=>{
+   const changed=fail(await supabase.rpc('family_revoke',{p_id:target.id}));
+   if(changed!==true){await list();setMsg('الدعوة أو المشاركة اتغيرت. راجع الحالة الحالية.');return;}
+   setInvite(current=>current?.id===target.id?'':current);
+   if(owns){
+    const remaining=spaces.filter(s=>s.id!==target.id);
+    setSpaces(remaining);
+    if(active===target.id){++serial.current;setRows([]);setLoaded('');setActive(remaining[0]?.id||'');}
+   }else{
+    setSpaces(previous=>previous.map(s=>s.id===target.id?{...s,revoked_at:new Date().toISOString()}:s));
+   }
+   setMsg(pending?'تم إلغاء الدعوة.':owns?'اتشال الحساب من قائمتك، من غير حذف بياناته.':'اتوقفت المشاركة.');
+  },'التغيير ما تمّش. جرّب تاني.');
  }
  return <main dir="rtl" className="family-page">
   <header className="ledger-hero"><a href="/">↩ ميزانيتي</a><h1>مصروف العيلة</h1><p>مصروف وفواتير كل واحدة في سجل منفصل عن ميزانيتك الشخصية.</p></header>
@@ -181,10 +202,12 @@ export default function Family(){
    {code&&<section className="panel"><h2>دعوة متابعة المصروف</h2><p>بقبول الدعوة، صاحب الدعوة هيشوف حركات وفواتير السجل ده فقط، من غير ما يعدّل مصروفاتك. تقدري توقفي المشاركة في أي وقت من هنا.</p><form onSubmit={accept}><button disabled={busy}>أوافق وأقبل الدعوة</button><button type="button" className="ghost" onClick={()=>{setCode('');sessionStorage.removeItem('family-invite');history.replaceState(null,'',location.pathname)}}>مش دلوقتي</button></form></section>}
    {spaces.length>0&&<section className="panel ledger-picker" aria-labelledby="ledger-picker-title">
     <h2 id="ledger-picker-title">حسابات العيلة</h2>
-    <div className="ledger-accounts">{spaces.map(s=><button type="button" key={s.id} aria-pressed={s.id===active} disabled={busy} onClick={()=>setActive(s.id)}>
+    <div className="ledger-accounts">{spaces.map(s=><div className="ledger-account-card" key={s.id}><button type="button" aria-pressed={s.id===active} disabled={busy} onClick={()=>setActive(s.id)}>
      <span className="ledger-initial" aria-hidden="true">{Array.from(s.label.trim())[0]||'•'}</span><span><strong>{s.label}</strong><small>{s.revoked_at?'المشاركة متوقفة':!s.accepted_at?'في انتظار القبول':'حساب مرتبط'}</small></span>
-    </button>)}</div>
-    {space&&!space.revoked_at&&<button type="button" className="ledger-secondary ledger-share-control" disabled={busy} onClick={revoke}>{owner&&!space.accepted_at?'إلغاء الدعوة':'وقف المشاركة'}</button>}
+    </button>
+    {s.owner_id===user&&<button type="button" className="ledger-remove" aria-label={(s.accepted_at?'إزالة الحساب':'إلغاء الدعوة')+' '+s.label} disabled={busy} onClick={()=>revoke(s)}>{s.accepted_at?'إزالة الحساب':'إلغاء الدعوة'}</button>}
+    </div>)}</div>
+    {member&&!space.revoked_at&&<button type="button" className="ledger-secondary ledger-share-control" disabled={busy} onClick={()=>revoke(space)}>وقف المشاركة</button>}
    </section>}
    {space&&visible&&<section className="panel ledger-account-page">
     {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download}>
@@ -196,7 +219,7 @@ export default function Family(){
    {space&&!visible&&<section className="panel"><h2>{space.label}</h2><p>{space.revoked_at?'مشاركة الحساب متوقفة.':'هتشوف تفاصيل الحساب بعد قبول الدعوة.'}</p></section>}
    <details className="panel" open={!spaces.length&&!code?true:undefined}><summary>دعوة واحدة من العيلة</summary><p>اعملي دعوة منفصلة لكل واحدة باستخدام بريدها. الرابط صالح ٧ أيام ويشتغل مع البريد ده بس، ومش بيتبعت تلقائي.</p>
     <form onSubmit={newInvite}><label>اسم السجل<input required name="label" maxLength={80}/></label><label>بريد المدعوة<input required name="email" type="email" maxLength={254}/></label><button disabled={busy}>إنشاء رابط الدعوة</button></form>
-    {invite&&<div><label>رابط الدعوة<input dir="ltr" value={invite} readOnly onFocus={e=>e.target.select()}/></label><button type="button" className="ghost" onClick={async()=>{try{await navigator.clipboard.writeText(invite);setMsg('الرابط اتنسخ.')}catch{setMsg('انسخ الرابط من الخانة.')}}}>نسخ الرابط</button></div>}
+    {invite&&spaces.some(s=>s.id===invite.id&&!s.accepted_at)&&<div><label>رابط الدعوة<input dir="ltr" value={invite.url} readOnly onFocus={e=>e.target.select()}/></label><button type="button" className="ghost" onClick={async()=>{try{await navigator.clipboard.writeText(invite.url);setMsg('الرابط اتنسخ.')}catch{setMsg('انسخ الرابط من الخانة.')}}}>نسخ الرابط</button></div>}
    </details>
   </>}
   </>}
