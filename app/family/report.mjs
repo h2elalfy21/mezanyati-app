@@ -1,3 +1,4 @@
+import {entryDetails} from './categories.mjs';
 export const kindNames={allowance:'مدخول',expense:'مصروف'};
 export const minor=value=>Math.round(Number(value)*100);
 export const periodRows=(rows,month)=>month?rows.filter(row=>row.occurred_on.startsWith(month+'-')):rows;
@@ -36,13 +37,13 @@ const numberCell=v=>'<c><v>'+v+'</v></c>';
 const row=cells=>'<row>'+cells.map(v=>typeof v==='number'?numberCell(v):textCell(v)).join('')+'</row>';
 const sheet=(data,widths)=>'<worksheet xmlns="'+ms+'"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><cols>'+widths.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('')+'</cols><sheetData>'+data.map(row).join('')+'</sheetData></worksheet>';
 export function workbook(label,period,rows){
- const data=[['التاريخ','النوع','البيان','المبلغ','العملة','فاتورة'],...rows.map(r=>[r.occurred_on,kindNames[r.kind]??r.kind,r.description,(r.kind==='expense'?-1:1)*minor(r.amount)/100,r.currency,r.receipt_type?'مرفقة':'—'])];
+ const data=[['التاريخ','النوع','البند','البيان','المبلغ','العملة','فاتورة'],...rows.map(r=>[r.occurred_on,kindNames[r.kind]??r.kind,entryDetails(r).label,entryDetails(r).note,(r.kind==='expense'?-1:1)*minor(r.amount)/100,r.currency,r.receipt_type?'مرفقة':'—'])];
  const total=[['السجل',label],['الفترة',period],[ 'العملة','المدخول','المصروف','صافي الفترة'],...summarize(rows).map(([c,v])=>[c,v.allowance/100,v.expense/100,(v.allowance-v.expense)/100])];
  return zip({
  '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
  '_rels/.rels':'<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+od+'/officeDocument" Target="xl/workbook.xml"/></Relationships>',
  'xl/workbook.xml':'<workbook xmlns="'+ms+'" xmlns:r="'+od+'"><sheets><sheet name="الملخص" sheetId="1" r:id="rId1"/><sheet name="الحركات" sheetId="2" r:id="rId2"/></sheets></workbook>',
  'xl/_rels/workbook.xml.rels':'<Relationships xmlns="'+rel+'"><Relationship Id="rId1" Type="'+od+'/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="'+od+'/worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
- 'xl/worksheets/sheet1.xml':sheet(total,[24,28,20,20]),'xl/worksheets/sheet2.xml':sheet(data,[16,16,46,16,12,14])
+ 'xl/worksheets/sheet1.xml':sheet(total,[24,28,20,20]),'xl/worksheets/sheet2.xml':sheet(data,[16,16,22,46,16,12,14])
  });
 }

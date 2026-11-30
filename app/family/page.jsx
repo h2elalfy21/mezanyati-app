@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../../lib/supabase';
 import {Ledger} from './ledger';
+import {expenseCategories,formatExpense} from './categories.mjs';
 import './family.css';
 
 const columns='id,owner_id,member_id,label,accepted_at,revoked_at,invite_expires';
@@ -136,6 +137,9 @@ export default function Family(){
  async function add(e){
   const el=e.currentTarget,f=new FormData(el),id=active,isOwner=owner,attachment=f.get('receipt');
   await act(e,async()=>{
+   const note=String(f.get('description')??'').trim();
+   const description=isOwner?note:formatExpense(f.get('category'),note);
+   if(!description){setMsg('اختاري بند المصروف واكتبي بيان واضح.');return;}
    let receipt=null, mime=null;
    if(!isOwner&&attachment?.size){
     if(attachment.size>4194304||!allowed.includes(attachment.type)){setMsg('ارفق PDF أو صورة JPG أو PNG أو WebP لحد ٤ ميجا.');return;}
@@ -143,7 +147,7 @@ export default function Family(){
    }
    fail(await supabase.from('family_entries').insert({
     space_id:id,kind:isOwner?'allowance':'expense',amount:String(f.get('amount')),currency:familyCurrency,
-    occurred_on:f.get('date'),description:String(f.get('description')).trim(),receipt_data:receipt,receipt_type:mime
+    occurred_on:f.get('date'),description,receipt_data:receipt,receipt_type:mime
    }));
    el.reset();await refresh(id);setMsg('اتسجلت.');
   },'الحركة ما اتحفظتش. جرّب تاني.');
@@ -212,7 +216,7 @@ export default function Family(){
    {space&&visible&&<section className="panel ledger-account-page">
     {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download}>
      <details className="ledger-add"><summary>{owner?'تسجيل مدخول وصل لها':'إضافة مصروف'}</summary>
-     <form key={active} onSubmit={add}><label>البيان<input required name="description" maxLength={300}/></label><div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
+     <form key={active} onSubmit={add}>{!owner&&<label>بند المصروف<select required name="category" defaultValue=""><option value="" disabled>اختاري بند المصروف</option>{Object.entries(expenseCategories).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>}<label>البيان<input required name="description" maxLength={owner?300:275} placeholder={owner?undefined:'مثال: خضار السوق أو دواء من الصيدلية'}/></label><div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
      {!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button className={owner?'ledger-add-income':'ledger-add-expense'} disabled={busy}>تسجيل</button></form></details>
     </Ledger>:<p>جاري تحميل الحركات…</p>}
    </section>}
