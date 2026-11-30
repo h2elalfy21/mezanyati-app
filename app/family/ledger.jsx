@@ -3,6 +3,8 @@ import {useState} from 'react';
 import {entryDetails,expenseCategories,legacyCategory} from './categories.mjs';
 import {kindNames, minor, periodRows, summarize, workbook} from './report.mjs';
 
+import {SpendingInsights} from './spending-insights';
+
 const currencyNames={EGP:'جنيه مصري',AED:'درهم إماراتي',SAR:'ريال سعودي',USD:'دولار أمريكي'};
 const currencyName=code=>currencyNames[code]||code;
 const money=cents=>new Intl.NumberFormat('ar-EG',{maximumFractionDigits:2}).format(cents/100);
