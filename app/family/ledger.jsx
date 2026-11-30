@@ -11,7 +11,7 @@ const dateLabel=date=>dateText(date,{day:'numeric',month:'long',year:'numeric'})
 const monthLabel=month=>dateText(month+'-01',{month:'long',year:'numeric'});
 const amount=r=>(r.kind==='expense'?'−':'+')+money(minor(r.amount));
 
-export function Ledger({space,rows,onReceipt,busy,children}){
+export function Ledger({space,rows,onReceipt,busy,children,memberView=false}){
  const [month,setMonth]=useState(''),[kind,setKind]=useState(''),[category,setCategory]=useState('');
  const months=[...new Set(rows.map(r=>r.occurred_on.slice(0,7)))].sort().reverse();
  const period=month?monthLabel(month):'كل الفترات';
@@ -27,14 +27,15 @@ export function Ledger({space,rows,onReceipt,busy,children}){
  }
  return <>
   <div className="ledger-screen">
-   <div className="ledger-heading"><div><p className="ledger-overline">الحساب المختار</p><h2>{space.label}</h2></div><label>الفترة<select value={month} onChange={e=>setMonth(e.target.value)}><option value="">كل الفترات</option>{months.map(m=><option value={m} key={m}>{monthLabel(m)}</option>)}</select></label></div>
+   <div className="ledger-heading"><div><p className="ledger-overline">{memberView?'مصروف بالجنيه المصري':'الحساب المختار'}</p><h2>{memberView?'ملخّص مصروفك':space.label}</h2></div><label>الفترة<select value={month} onChange={e=>setMonth(e.target.value)}><option value="">كل الفترات</option>{months.map(m=><option value={m} key={m}>{monthLabel(m)}</option>)}</select></label></div>
    {totals.map(([code,v])=><div className="ledger-metrics" key={code}>
+    {memberView&&<div className="ledger-metric ledger-member-balance"><div><span>{month?'صافي الفترة':'المتبقي من المصروف'}</span><strong><bdi>{money(v.allowance-v.expense)}</bdi></strong><small>{currencyName(code)}</small></div><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h15a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7l14-4v4M21 11h-6a2 2 0 0 0 0 4h6"/></svg></div>}
     <div className="ledger-metric ledger-allowance"><span>＋ المدخول</span><strong>{money(v.allowance)}</strong><small>{currencyName(code)}</small></div>
     <div className="ledger-metric ledger-expense"><span>− المصروف</span><strong>{money(v.expense)}</strong><small>{currencyName(code)}</small></div>
-    <div className="ledger-metric"><span>{month?'صافي الفترة':'المتبقي'}</span><strong>{money(v.allowance-v.expense)}</strong><small>{currencyName(code)}</small></div>
+    {!memberView&&<div className="ledger-metric"><span>{month?'صافي الفترة':'المتبقي'}</span><strong>{money(v.allowance-v.expense)}</strong><small>{currencyName(code)}</small></div>}
    </div>)}
    {children}
-   <div className="ledger-history-heading"><div><h3>سجل الحركات</h3><p>عدد الحركات: {shown.length.toLocaleString('ar-EG')} · {period}</p></div><label>نوع الحركة<select value={kind} onChange={e=>{setKind(e.target.value);if(e.target.value==='allowance')setCategory('');}}><option value="">الكل</option><option value="allowance">مدخول</option><option value="expense">مصروف</option></select></label></div>
+   <div className="ledger-history-heading"><div><h3>{memberView?'آخر الحركات':'سجل الحركات'}</h3><p>عدد الحركات: {shown.length.toLocaleString('ar-EG')} · {period}</p></div><label>نوع الحركة<select value={kind} onChange={e=>{setKind(e.target.value);if(e.target.value==='allowance')setCategory('');}}><option value="">الكل</option><option value="allowance">مدخول</option><option value="expense">مصروف</option></select></label></div>
    {kind!=='allowance'&&<label className="ledger-category-filter">بند المصروف<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">كل البنود</option>{Object.entries(expenseCategories).map(([value,label])=><option key={value} value={value}>{label}</option>)}<option value={legacyCategory}>غير مصنّف</option></select></label>}
    <div className="ledger-exports" aria-label="تصدير الحركات المعروضة">
      <button type="button" className="ledger-secondary" onClick={()=>window.print()} disabled={!shown.length||busy}>تصدير PDF</button>
