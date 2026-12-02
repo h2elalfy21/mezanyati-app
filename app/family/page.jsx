@@ -4,6 +4,8 @@ import {supabase} from '../../lib/supabase';
 import {Ledger} from './ledger';
 import {ExpenseDescriptionFields} from './expense-description-fields';
 import {formatExpense} from './categories.mjs';
+import {PurchaseDetailFields} from './purchase-thread';
+import {purchaseColumns,purchaseMetadata} from './purchase-review.mjs';
 import './family.css';
 
 const columns='id,owner_id,member_id,label,accepted_at,revoked_at,invite_expires';
@@ -21,6 +23,7 @@ function sameList(a,b){return a.length===b.length&&a.every((row,i)=>Object.keys(
 
 export default function Family(){
  const [account,setAccount]=useState(undefined),[spaces,setSpaces]=useState([]),[active,setActive]=useState(''),[rows,setRows]=useState([]),[loaded,setLoaded]=useState(''),[ready,setReady]=useState(null);
+ const [purchaseFields,setPurchaseFields]=useState(false);
  const [code,setCode]=useState(''),[invite,setInvite]=useState(''),[signup,setSignup]=useState(false),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
  const serial=useRef(0);
  const user=account===undefined?undefined:(account?.id||null);
@@ -39,7 +42,7 @@ export default function Family(){
  }
  useEffect(()=>{
   let mounted=true;
-  setReady(null);setSpaces([]);setActive('');setLoaded('');setRows([]);setInvite('');
+  setPurchaseFields(false);setReady(null);setSpaces([]);setActive('');setLoaded('');setRows([]);setInvite('');
   if(user)supabase.from('family_spaces').select(columns).order('created_at').then(result=>{
    if(!mounted)return;
    if(result.error){setMsg('قسم العيلة لسه مش متاح. جرّب بعد تفعيله.');return;}
@@ -50,13 +53,17 @@ export default function Family(){
  },[user]);
  async function refresh(id,quiet=false,isCurrent=()=>true){
   const request=++serial.current;
-  const all=[];
+  const all=[];let hasPurchaseFields=true;
   try{
    for(let start=0;;start+=500){
-    const page=fail(await supabase.from('family_entries').select(entryColumns).eq('space_id',id).order('occurred_on',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).range(start,start+499));
+    const query=cols=>supabase.from('family_entries').select(cols).eq('space_id',id).order('occurred_on',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).range(start,start+499);
+    let result=await query(entryColumns+(hasPurchaseFields?','+purchaseColumns:''));
+    if(start===0&&['42703','PGRST204'].includes(result.error?.code)){hasPurchaseFields=false;result=await query(entryColumns);}
+    const page=fail(result);
     if(serial.current!==request||!isCurrent())return;
     all.push(...page);if(page.length<500)break;
    }
+   setPurchaseFields(hasPurchaseFields);
    setRows(previous=>sameList(previous,all)?previous:all);setLoaded(id);
   }catch{if(!quiet&&isCurrent()&&serial.current===request){setLoaded('');setMsg('مقدرناش نحمّل الحركات. جرّب تحدّث الصفحة.');}}
  }
@@ -151,7 +158,7 @@ export default function Family(){
    }
    fail(await supabase.from('family_entries').insert({
     space_id:id,kind:isOwner?'allowance':'expense',amount:String(f.get('amount')),currency:familyCurrency,
-    occurred_on:f.get('date'),description,receipt_data:receipt,receipt_type:mime
+    occurred_on:f.get('date'),description,receipt_data:receipt,receipt_type:mime,...(!isOwner&&purchaseFields?purchaseMetadata(f):{})
    }));
    el.reset();await refresh(id);setMsg('اتسجلت.');
   },'الحركة ما اتحفظتش. جرّب تاني.');
@@ -197,7 +204,7 @@ export default function Family(){
   {supabase?<form onSubmit={auth}><label>البريد الإلكتروني<input required name="email" type="email" autoComplete="email"/></label><label>كلمة السر<input required name="password" type="password" autoComplete={signup?'new-password':'current-password'} minLength={signup?8:1}/></label><button disabled={busy}>{signup?'إنشاء الحساب':'دخول'}</button><button type="button" className="ghost" onClick={()=>setSignup(x=>!x)}>{signup?'عندي حساب':'إنشاء حساب جديد'}</button></form>:<p>تسجيل الدخول مش متاح حاليًا.</p>}</section>:<>
   <button type="button" className="ghost" disabled={busy} onClick={()=>act(null,async()=>{await supabase.auth.signOut();setRows([]);setSpaces([])},'الخروج ما تمش.')}>تسجيل خروج</button>
   {ready===user&&<>
-   {code&&<section className="panel"><h2>دعوة متابعة المصروف</h2><p>بقبول الدعوة، صاحب الدعوة هيشوف حركات وفواتير السجل ده فقط، من غير ما يعدّل مصروفاتك. تقدري توقفي المشاركة في أي وقت من هنا.</p><form onSubmit={accept}><button disabled={busy}>أوافق وأقبل الدعوة</button><button type="button" className="ghost" onClick={()=>{setCode('');sessionStorage.removeItem('family-invite');history.replaceState(null,'',location.pathname)}}>مش دلوقتي</button></form></section>}
+   {code&&<section className="panel"><h2>دعوة متابعة المصروف</h2><p>بقبول الدعوة، صاحب الدعوة هيشوف حركات وفواتير السجل ده فقط، ويقدر يعلّق على المصروف من غير ما يعدّل بياناته. تقدري توقفي المشاركة في أي وقت من هنا.</p><form onSubmit={accept}><button disabled={busy}>أوافق وأقبل الدعوة</button><button type="button" className="ghost" onClick={()=>{setCode('');sessionStorage.removeItem('family-invite');history.replaceState(null,'',location.pathname)}}>مش دلوقتي</button></form></section>}
    {spaces.length>0&&(!memberView||spaces.length>1)&&<section className="panel ledger-picker" aria-labelledby="ledger-picker-title">
     <h2 id="ledger-picker-title">حسابات العيلة</h2>
     <div className="ledger-accounts">{spaces.map(s=><div className="ledger-account-card" key={s.id}><button type="button" aria-pressed={s.id===active} disabled={busy} onClick={()=>setActive(s.id)}>
@@ -207,10 +214,10 @@ export default function Family(){
     </div>)}</div>
    </section>}
    {space&&visible&&<section className="panel ledger-account-page">
-    {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download} memberView={memberView}>
+    {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download} memberView={memberView} purchaseOwner={owner}>
      <details className="ledger-add"><summary>{owner?'تسجيل مدخول وصل لها':<><span aria-hidden="true">＋</span> إضافة مصروف</>}</summary>
      <form key={active} onSubmit={add}>{owner?<label>البيان<input required name="description" maxLength={300}/></label>:<ExpenseDescriptionFields/>}<div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
-     {!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button className={owner?'ledger-add-income':'ledger-add-expense'} disabled={busy}>تسجيل</button></form></details>
+     {!owner&&purchaseFields&&<PurchaseDetailFields/>}{!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button className={owner?'ledger-add-income':'ledger-add-expense'} disabled={busy}>تسجيل</button></form></details>
     </Ledger>:<p>جاري تحميل الحركات…</p>}
    </section>}
    {space&&!visible&&<section className="panel"><h2>{space.label}</h2><p>{space.revoked_at?'مشاركة الحساب متوقفة.':'هتشوف تفاصيل الحساب بعد قبول الدعوة.'}</p></section>}
