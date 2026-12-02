@@ -5,6 +5,8 @@ import {kindNames, minor, periodRows, summarize, workbook} from './report.mjs';
 
 import {SpendingInsights} from './spending-insights';
 import {PurchaseThread} from './purchase-thread';
+import {BudgetCoach} from '../budget-coach';
+import {cairoDateKey} from './insights.mjs';
 
 const currencyNames={EGP:'جنيه مصري',AED:'درهم إماراتي',SAR:'ريال سعودي',USD:'دولار أمريكي'};
 const currencyName=code=>currencyNames[code]||code;
@@ -14,7 +16,7 @@ const dateLabel=date=>dateText(date,{day:'numeric',month:'long',year:'numeric'})
 const monthLabel=month=>dateText(month+'-01',{month:'long',year:'numeric'});
 const amount=r=>(r.kind==='expense'?'−':'+')+money(minor(r.amount));
 
-export function Ledger({space,rows,onReceipt,busy,children,memberView=false,purchaseOwner=false}){
+export function Ledger({space,rows,onReceipt,busy,children,memberView=false,purchaseOwner=false,viewerId}){
  const [thread,setThread]=useState('');
  const [month,setMonth]=useState(''),[kind,setKind]=useState(''),[category,setCategory]=useState('');
  const months=[...new Set(rows.map(r=>r.occurred_on.slice(0,7)))].sort().reverse();
@@ -38,6 +40,7 @@ export function Ledger({space,rows,onReceipt,busy,children,memberView=false,purc
     <div className="ledger-metric ledger-expense"><span>− المصروف</span><strong>{money(v.expense)}</strong><small>{currencyName(code)}</small></div>
     {!memberView&&<div className="ledger-metric"><span>{month?'صافي الفترة':'المتبقي'}</span><strong>{money(v.allowance-v.expense)}</strong><small>{currencyName(code)}</small></div>}
    </div>)}
+   <BudgetCoach scope="family" userId={viewerId} space={space} rows={rows} month={month||cairoDateKey().slice(0,7)} currency="EGP" today={cairoDateKey()}/>
    <SpendingInsights rows={rows} month={month} memberView={memberView}/>
    {children}
    <div className="ledger-history-heading"><div><h3>{memberView?'آخر الحركات':'سجل الحركات'}</h3><p>عدد الحركات: {shown.length.toLocaleString('ar-EG')} · {period}</p></div><label>نوع الحركة<select value={kind} onChange={e=>{setKind(e.target.value);if(e.target.value==='allowance')setCategory('');}}><option value="">الكل</option><option value="allowance">مدخول</option><option value="expense">مصروف</option></select></label></div>
