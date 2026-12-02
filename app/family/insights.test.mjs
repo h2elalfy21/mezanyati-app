@@ -67,3 +67,33 @@ test('monthly summary counts received EGP only, not pending, scheduled, or trans
  assert.equal(info.allowance-info.expense,295000);
  assert.deepEqual(info.categories.slice(0,3).map(x=>x.category),['home','groceries','education']);
 });
+
+test('family November closing becomes December opening without becoming new income',()=>{
+ const inputs=[
+  row('allowance','45500','2026-11-01'),row('expense','24845','2026-11-30','home'),
+  row('expense','5530','2026-12-01','bills')
+ ];
+ const nov=spendingInsights(inputs,'2026-11','2026-12-02');
+ const dec=spendingInsights(inputs,'2026-12','2026-12-02');
+ assert.equal(nov.closing,2065500);
+ assert.equal(dec.opening,nov.closing);
+ assert.equal(dec.allowance,0);
+ assert.equal(dec.closing,1512500);
+ assert.equal(dec.shareSpent,5530/20655);
+});
+
+test('deficits and cents roll through empty and year-boundary months; ignore other currencies and unposted entries',()=>{
+ const inputs=[
+  row('expense','10.15','2026-10-20','home'),
+  row('allowance','20.22','2027-01-01'),
+  row('allowance','999','2026-12-30',null,'AED'),
+  {...row('allowance','562','2026-12-30'),status:'pending'},
+  {...row('expense','11','2026-12-30','bills'),transfer_recorded:true},
+  row('allowance','100','2027-01-02')
+ ];
+ const nov=spendingInsights(inputs,'2026-11','2027-01-01');
+ const dec=spendingInsights(inputs,'2026-12','2027-01-01');
+ const jan=spendingInsights(inputs,'2027-01','2027-01-01');
+ assert.deepEqual([nov.opening,nov.closing,dec.opening,dec.closing,jan.opening,jan.allowance,jan.closing],
+  [-1015,-1015,-1015,-1015,-1015,2022,1007]);
+});
