@@ -19,8 +19,9 @@ export function spendingInsights(rows, month, today = cairoDateKey()) {
  const previousMonth = new Date(Date.UTC(year,monthNumber-2,1)).toISOString().slice(0,7);
  const lastComparableDay = Math.min(day,new Date(Date.UTC(year,monthNumber-1,0)).getUTCDate());
  const previousCutoff = previousMonth+'-'+String(lastComparableDay).padStart(2,'0');
- let expense = 0, allowance = 0, previousExpense = 0;
+ let expense = 0, allowance = 0, previousExpense = 0, opening = 0;
  const groups = new Map();
+ const start = target+'-01';
 
  for(const row of rows) {
   if(row.currency!=='EGP' || typeof row.occurred_on!=='string' || row.transfer_recorded) continue;
@@ -30,8 +31,15 @@ export function spendingInsights(rows, month, today = cairoDateKey()) {
   const value = minor(row.amount);
   if(!Number.isSafeInteger(value) || value<=0) continue;
   const date = row.occurred_on;
+  if(date>today) continue;
   if(target===current && row.kind==='expense' && date.startsWith(previousMonth+'-') && date<=previousCutoff) previousExpense+=value;
-  if(!date.startsWith(target+'-') || date>today) continue;
+  // Prior posted movements determine opening; do not manufacture income rows.
+  if(date<start){
+   if(row.kind==='allowance') opening+=value;
+   if(row.kind==='expense') opening-=value;
+   continue;
+  }
+  if(!date.startsWith(target+'-')) continue;
   if(row.kind==='allowance') {allowance+=value;continue;}
   if(row.kind!=='expense') continue;
   expense+=value;
@@ -44,13 +52,15 @@ export function spendingInsights(rows, month, today = cairoDateKey()) {
  const categories = [...groups.values()]
   .sort((a,b)=>b.value-a.value||a.category.localeCompare(b.category))
   .map(g=>({...g,share:g.value/expense}));
- const shareSpent = allowance ? expense/allowance : null;
+ const available = opening+allowance;
+ const closing = available-expense;
+ const shareSpent = available>0 ? expense/available : null;
  const early = target===current && day<=Math.floor(daysInMonth/2);
  const fast = early && shareSpent!==null && shareSpent>=0.45 && shareSpent>=day/daysInMonth+0.10;
  const increased = target===current && expense>0 && previousExpense>0 ? (expense-previousExpense)/previousExpense : null;
  const risingEarly = early && increased!==null && increased>=0.25 && expense-previousExpense>=10000;
  return {
-  target,isCurrent:target===current,expense,allowance,categories,shareSpent,increased,previousExpense,
+  target,isCurrent:target===current,expense,allowance,opening,available,closing,categories,shareSpent,increased,previousExpense,
   daysLeft:daysInMonth-day,warning:fast?'fast':risingEarly?'rising':null
  };
 }
