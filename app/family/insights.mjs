@@ -23,7 +23,10 @@ export function spendingInsights(rows, month, today = cairoDateKey()) {
  const groups = new Map();
 
  for(const row of rows) {
-  if(row.currency!=='EGP' || typeof row.occurred_on!=='string') continue;
+  if(row.currency!=='EGP' || typeof row.occurred_on!=='string' || row.transfer_recorded) continue;
+  // Persisted family allowance entries have no status today. If a caller passes
+  // explicit workflow status, do not treat anticipated money as received.
+  if(row.kind==='allowance' && row.status!=null && !['received','posted','confirmed','settled'].includes(row.status)) continue;
   const value = minor(row.amount);
   if(!Number.isSafeInteger(value) || value<=0) continue;
   const date = row.occurred_on;
