@@ -184,3 +184,63 @@ html[data-theme=light] .account-art-dib{background:#dff1e9;color:#176044}
 .receipt-details{border-top:1px solid var(--line);margin-top:.6rem;padding-top:.4rem}.receipt-details ul{padding:0;margin:.35rem 0;list-style:none}.receipt-details li{display:flex;justify-content:space-between;gap:.8rem;padding:.28rem 0}.receipt-details li bdi:last-child{white-space:nowrap}
 
 .family-page{max-width:760px;margin:0 auto;padding:24px 16px 64px;display:grid;gap:16px}.family-page header p{margin:0}.family-page .panel{padding:20px}.family-page form,.family-page label{display:grid;gap:8px}.family-page form{margin:12px 0;gap:12px}.family-page button{width:fit-content}.family-page input,.family-page select{width:100%;max-width:100%;min-width:0}.family-page summary{cursor:pointer;font-weight:bold}.family-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}.family-history{padding:0;list-style:none}.family-history li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-block-end:1px solid currentColor}.family-history span{min-width:0;overflow-wrap:anywhere}.family-history small,.family-history button{display:block}.family-status{padding:12px;border:1px solid currentColor;border-radius:12px}
+
+/* Personal statement matching: colors supplement signed and labelled amounts. */
+:root{--amount-credit:#82e4ac;--amount-spend:#ffb187;--stmt-navy:#173d5a;--stmt-navy-edge:#1d5573;
+--stmt-match-bg:#123d37;--stmt-match-text:#b6f2d3;--stmt-diff-bg:#553b1f;--stmt-diff-text:#ffe2a5;
+--stmt-missing-bg:#283c68;--stmt-missing-text:#d9e4ff;--stmt-neutral-bg:#39475c;--stmt-neutral-text:#e7effb}
+html[data-theme=light]{--amount-credit:#076145;--amount-spend:#963b18;--stmt-navy:#12334c;--stmt-navy-edge:#194d6b;
+--stmt-match-bg:#d9f3e5;--stmt-match-text:#08563d;--stmt-diff-bg:#fff0cd;--stmt-diff-text:#754301;
+--stmt-missing-bg:#e5ebfc;--stmt-missing-text:#293f78;--stmt-neutral-bg:#e7edf5;--stmt-neutral-text:#2f4864}
+.tone-good,.history .kind-income{color:var(--amount-credit)}
+.tone-out,.history .kind-expense{color:var(--amount-spend)}
+.statement-view .compact-hero{display:none}
+.statement-page{display:grid;gap:16px;max-width:750px;margin-inline:auto;min-width:0}
+.statement-page :is(p,h2,h3){margin-block:0}
+.statement-page p{line-height:1.5;overflow-wrap:anywhere}
+.statement-page :is(input,select){width:100%;max-width:100%;min-width:0}
+.statement-page label{display:grid;gap:6px;min-width:0}
+.statement-page label.statement-check{display:flex;align-items:flex-start;gap:10px;padding-block:5px}
+.statement-check input[type=checkbox]{width:18px;height:18px;flex:0 0 18px;accent-color:#157b63;margin:2px 0}
+.statement-intro,.statement-headline,.statement-result-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.statement-intro{justify-content:flex-start}
+.statement-heading small{color:var(--muted)}
+.statement-balance{color:#e9f6ff;background:linear-gradient(145deg,var(--stmt-navy-edge),var(--stmt-navy));border-radius:19px;padding:19px;display:grid;gap:6px;text-align:start}
+.statement-balance strong{font-size:clamp(1.9rem,5vw,2.9rem);line-height:1.2}
+.statement-balance p{font-size:.89rem;color:#daedf7}
+.statement-headline span{font-size:.8rem;text-align:end}
+.statement-headline h3{font-size:1.25rem}
+.statement-details,.statement-edit-row,.statement-confirm{margin:0;border:1px solid var(--line);padding:13px;border-radius:13px;min-inline-size:0}
+.statement-details>summary{cursor:pointer;padding-block:4px;font-weight:720}
+.statement-details[open]>*+*{margin-top:10px}
+.statement-fields,.statement-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.statement-edit-list{display:grid;gap:10px}
+.statement-edit-row,.statement-confirm{display:grid;gap:9px}
+.statement-result-list{display:grid;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.statement-result{padding:14px;display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.statement-result+.statement-result{border-top:1px solid var(--line)}
+.statement-result-top p,.statement-compare .muted{font-size:.8rem}
+.statement-compare>div{background:var(--field);padding:8px;border-radius:8px;min-width:0}
+.statement-compare>div>span.muted{display:block}
+.statement-badge{font-size:.77rem;padding:4px 7px;border-radius:7px;font-weight:770;white-space:nowrap}
+.statement-badge.status-matched{background:var(--stmt-match-bg);color:var(--stmt-match-text)}
+.statement-badge.status-different,.statement-badge.status-ambiguous{background:var(--stmt-diff-bg);color:var(--stmt-diff-text)}
+.statement-badge.status-missing{background:var(--stmt-missing-bg);color:var(--stmt-missing-text)}
+.statement-badge.status-neutral{background:var(--stmt-neutral-bg);color:var(--stmt-neutral-text)}
+.statement-direction{display:flex;gap:5px;align-items:baseline;flex-wrap:wrap;font-weight:760;font-size:.9rem}
+.statement-direction.statement-income{color:var(--amount-credit)}
+.statement-direction.statement-expense{color:var(--amount-spend)}
+.statement-direction.statement-transfer{color:var(--text)}
+.statement-page .statement-upload{display:grid;place-items:center;min-height:46px;position:relative;background:var(--stmt-navy);color:#f0f9ff;text-align:center;cursor:pointer}
+.statement-page .statement-upload:focus-within{outline:2px solid var(--mint);outline-offset:2px}
+.statement-upload input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.statement-privacy{text-align:center;font-size:.82rem}
+@media(max-width:650px){
+ .statement-view{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+ .statement-view .main-tabs{position:fixed;z-index:12;bottom:max(7px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:calc(100% - 20px);
+ margin:0;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:13px;box-shadow:0 5px 18px #0c284838}
+ .statement-view .main-tabs button{min-height:43px}
+ .statement-page{padding:13px;gap:13px}
+ .statement-page :is(input,select){font-size:16px}
+}
+@media(max-width:370px){.statement-fields{grid-template-columns:1fr}.statement-badge{font-size:.7rem}}
