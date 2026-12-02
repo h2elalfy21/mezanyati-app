@@ -3,19 +3,19 @@ import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {answerCoach,coachAlert,coachLimit,coachRows,prompts} from './budget-coach.mjs';
 import styles from './budget-coach.module.css';
 
-export function BudgetCoach({scope,userId,space,rows,month,currency,today,familyBalance}){
+export function BudgetCoach({scope,userId,space,rows,month,currency,today,familyBalance,personalBalance}){
  if(!userId||!month||!today) return null;
  if(scope==='family'&&!(space?.accepted_at&&(space.member_id===userId||(space.owner_id===userId&&!space.revoked_at))))return null;
  return <CoachSession key={JSON.stringify([scope,userId,space?.id,month,currency])}
-  scope={scope} userId={userId} spaceId={space?.id} rows={rows} month={month} currency={currency} today={today} familyBalance={scope==='family'?familyBalance:null}/>;
+  scope={scope} userId={userId} spaceId={space?.id} rows={rows} month={month} currency={currency} today={today} familyBalance={scope==='family'?familyBalance:null} personalBalance={scope==='personal'?personalBalance:null}/>;
 }
 
-function CoachSession({scope,userId,spaceId,rows,month,currency,today,familyBalance}){
+function CoachSession({scope,userId,spaceId,rows,month,currency,today,familyBalance,personalBalance}){
  const [question,setQuestion]=useState(''),[turns,setTurns]=useState([]),[limit,setLimit]=useState(null);
  const [open,setOpen]=useState(false);
  const list=useRef(null),sequence=useRef(0),labelId=useId();
  const model=useMemo(()=>coachRows(rows,{scope,userId,spaceId,month,currency,today}),[scope,userId,spaceId,rows,month,currency,today]);
- const alert=coachAlert(model,currency,limit,familyBalance);
+ const alert=coachAlert(model,currency,limit,familyBalance??personalBalance,scope);
  const period=new Intl.DateTimeFormat('ar-EG',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(month+'-01T12:00:00Z'));
  useEffect(()=>{if(list.current)list.current.scrollTop=list.current.scrollHeight;},[turns]);
  useEffect(()=>{
@@ -31,7 +31,7 @@ function CoachSession({scope,userId,spaceId,rows,month,currency,today,familyBala
   if(!value)return;
   const entered=intent?null:coachLimit(value);
   if(entered)setLimit(entered);
-  const messages=answerCoach(value,model,{scope,currency,intent,limit:entered??limit,familyBalance});
+  const messages=answerCoach(value,model,{scope,currency,intent,limit:entered??limit,familyBalance,personalBalance});
   const id=++sequence.current;
   setTurns(current=>[...current.slice(-7),{id,question:value,messages}]);
   setQuestion('');

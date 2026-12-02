@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {answerCoach,coachAlert,coachLimit,coachRows,prompts} from './budget-coach.mjs';
+import {personalFundingSnapshot,answerCoach,coachAlert,coachLimit,coachRows,prompts} from './budget-coach.mjs';
 const scope={scope:'personal',userId:'me',currency:'AED',month:'2026-12',today:'2026-12-10'};
 const t=(patch)=>({user_id:'me',occurred_on:'2026-12-05',kind:'expense',currency:'AED',amount:30,category:'طعام',...patch});
 const family={...scope,scope:'family',userId:'one',spaceId:'first',currency:'EGP'};
@@ -32,7 +32,7 @@ test('conflicting sibling, currency, linked transfer and receipt/payment details
 });
 test('income, unknown or empty data is not converted to fictitious budget or account balance',()=>{
  const r=coachRows([t({})],scope),empty=coachRows([],scope);
- assert.match(answerCoach('صرفي كتير؟',r,scope).join(' '),/مفيش مدخول/);
+ assert.match(answerCoach('صرفي كتير؟',r,scope).join(' '),/الرصيد المتاح للفترة مش ظاهر/);
  assert.match(answerCoach('أكتر حاجة؟',empty,scope).join(' '),/مش هخمّن/);
  assert.match(answerCoach('سؤال مالوش علاقة',r,scope).join(' '),/أقدر أراجع/);
  assert.equal(coachAlert(r,'AED',null),null);
@@ -66,4 +66,13 @@ test('family balance answers distinguish carried funds from this month’s new i
  assert.match(answer[1],/المدخول الجديد/);
  assert.match(answer[2],/١٥٬١٢٥/);
  assert.equal(coachAlert([], 'EGP', null, familyBalance),null);
+});
+
+test('personal cash snapshot uses opening plus received funds and does not classify conversions as spending',()=>{
+ const personalBalance=personalFundingSnapshot({base_balance:'1000.00',inflows:'500',outflows:'375',ending_balance:'825',fx_net:'-300'});
+ assert.deepEqual(personalBalance,{opening:100000,income:50000,expense:37500,closing:82500,available:120000,share:.3125});
+ assert.match(answerCoach('فاضل كام؟',[],{scope:'personal',currency:'AED',personalBalance})[1],/١٬٢٠٠/);
+ assert.match(answerCoach('فاضل كام؟',[],{scope:'personal',currency:'AED'})[0],/مش هحسب نسبة الصرف من الدخل لوحده/);
+ assert.equal(personalFundingSnapshot({base_balance:0,inflows:0,outflows:100,ending_balance:-100}).share,null);
+ assert.equal(personalFundingSnapshot({base_balance:null}),null);
 });

@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
 import {BudgetCoach} from './budget-coach.jsx';
+import {personalFundingSnapshot} from './budget-coach.mjs';
 import {defaultFamilyLanding} from './family/default-landing.mjs';
 import {ReceiptPanel,putReceipt,receiptError,receiptList} from './receipts';
 import {duplicateMatch,protectedTransactionId,transactionKey} from '../lib/duplicate-transactions.mjs';
@@ -56,11 +57,16 @@ function AccountPicker({accounts,currency,value,onChange,expense}){
 function Figure({label,value,currency,tone}){
  return <div className="figure"><span>{label}</span><strong className={tone}><bdi>{money(value,currency)}</bdi></strong></div>;
 }
-function FundingSummary({currency,funding,status,excluded}){
+function FundingSummary({currency,funding,personalBalance,status,excluded}){
  return <section className="panel funding" aria-labelledby="funding-title">
  <div className="section-heading"><div><div className="eyebrow">الرصيد والحركة</div><h2 id="funding-title">حسبة الرصيد المسجّل</h2></div><bdi className="tag">{currency}</bdi></div>
  {funding?<><div className="funding-total"><Figure label="المتبقي حسب السجل للفترة المعروضة" value={Number(funding.ending_balance)} currency={currency}/></div>
  <div className="figures"><Figure label="الرصيد قبل حركات الفترة" value={Number(funding.base_balance)} currency={currency}/><Figure label="+ دخل الحسابات" value={Number(funding.inflows)} currency={currency}/><Figure label="− خارج من الحسابات" value={Number(funding.outflows)} currency={currency}/></div>
+ {personalBalance&&<div className="analytics-signal">
+  <strong>نسبة الصرف من الرصيد المتاح: <bdi>{personalBalance.share===null?'غير متاحة':percent(personalBalance.share)}</bdi></strong>
+  <p>خرج <bdi>{money(personalBalance.expense/100,currency)}</bdi> من إجمالي <bdi>{money(personalBalance.available/100,currency)}</bdi> متاح خلال الفترة.</p>
+  <p className="muted">المتاح يشمل رصيد أول الفترة وأي دخل وصل، بعد صافي تحويلات العملة وتسويات الرصيد. التحويل بين حساباتك مش مصروف.</p>
+ </div>}
  {Number(funding.fx_net)!==0&&funding.fx_net!=null&&<p>صافي تحويلات العملة: <bdi>{money(Number(funding.fx_net),currency)}</bdi></p>}
  {Number(funding.reconciliation_net)!==0&&funding.reconciliation_net!=null&&<p>فرق مطابقة الرصيد: <bdi>{money(Number(funding.reconciliation_net),currency)}</bdi></p>}
  <p className="muted">ده رصيد دفتر «ميزانيتي»، مش قراءة مباشرة من البنك. الحركات المحتسبة في الرصيد الافتتاحي ما بتتحسبش تاني.</p></>:<p className="muted">{status==='error'?'حسبة الرصيد مش متاحة دلوقتي. الأرقام المسجّلة في الحسابات ما اتغيّرتش.':status==='ready'?'مفيش حساب مسجّل بالعملة دي للفترة المعروضة.':'جارٍ حساب الرصيد…'}</p>}
@@ -93,11 +99,10 @@ function MetricBar({share,tone}){
  return <span className={'analytics-track '+tone} aria-hidden="true"><span style={{width:`${Math.min(share,1)*100}%`}}/></span>;
 }
 function CurrencyAnalytics({currency,analytics}){
- const {active,spendingRatio,maxWeek,weeks,categories:ranked}=analytics;
+ const {active,maxWeek,weeks,categories:ranked}=analytics;
  return <section className="analytics-card" aria-labelledby={'analytics-'+currency}>
  <div className="currency-heading"><h3 id={'analytics-'+currency}>{currencies[currency]}</h3><bdi className="tag">{currency}</bdi></div>
  {!active?<p className="analytics-empty muted">لا دخل أو مصروفات مؤهلة للتحليل بهذه العملة هذا الشهر.</p>:<>
- <details className="analytics-signal"><summary>نسبة الصرف للدخل الجديد (اختياري)</summary><p><strong><bdi>{spendingRatio===null?'غير متاحة':percent(spendingRatio)}</bdi></strong> <span className="muted">المقارنة دي للدخل المسجّل في الشهر فقط. ما بتقيسش الرصيد اللي كان معاك ولا المبلغ اللي فاضل.</span></p></details>
  <h4>حركة الدخل والمصروفات خلال الشهر</h4>
  <table className="analytics-table">
   <caption className="visually-hidden">{'الدخل والمصروفات حسب أيام الشهر، '+currencies[currency]}</caption>
@@ -233,6 +238,7 @@ export default function Home(){
  },[userId,month,requestKey]);
  const fundingReady=fundingState?.key===requestKey?fundingState:null;
  const funding=fundingReady?.rows.find(row=>row.currency===displayCurrency);
+ const personalBalance=personalFundingSnapshot(funding);
  const today=dateToday();
  const excluded=items.filter(t=>t.currency===displayCurrency&&['income','expense'].includes(rowKind(t))&&(!t.account_id||t.included_in_opening||t.occurred_on>today||isCredit(accountName.get(t.account_id)))).length;
  const totals=useMemo(()=>monthlySummary(items),[items]);
@@ -378,7 +384,7 @@ export default function Home(){
   <div className="plan-tabs" aria-label="التخطيط">{planTabs.map(([id,label,icon])=><button className="btn secondary" type="button" key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><UiIcon name={icon}/>{label}</button>)}</div>
  </nav>
  {(tab==='overview'||tab==='history'||tab==='analytics')&&<div className="view-controls"><label className="month-label">الشهر<input aria-label="اختر الشهر" type="month" value={month} onChange={e=>chooseMonth(e.target.value)}/></label>{tab!=='history'&&<CurrencyPicker value={displayCurrency} onChange={setDisplayCurrency}/>}</div>}
- {tab==='overview'&&active?.status==='ready'&&<BudgetCoach scope="personal" userId={userId} rows={items} month={month} currency={displayCurrency} today={today}/>}
+ {tab==='overview'&&active?.status==='ready'&&<BudgetCoach scope="personal" userId={userId} rows={items} month={month} currency={displayCurrency} today={today} personalBalance={personalBalance}/>}
  {operation&&<div className={'notice '+(operation.error?'notice-error':'')} role={operation.error?'alert':'status'}>{operation.text}{operation.confirmDistinct&&<button type="button" className="btn secondary" onClick={operation.confirmDistinct}>دي دفعة مختلفة</button>}<button className="quiet" aria-label="إغلاق التنبيه" onClick={()=>setOperation(null)}>×</button></div>}
  {(tab==='commitments'||tab==='investments')&&<Portfolio key={userId+'/'+tab} userId={userId} kind={tab==='commitments'?'commitment':'investment'} currencies={currencies}/>}
  {(tab==='overview'||tab==='accounts')&&<section className="panel" aria-labelledby="accounts-heading">
@@ -395,13 +401,13 @@ export default function Home(){
    <div className="form-actions"><button className="btn" disabled={saving}>إضافة حساب</button></div></form></details>}
   </>}
  </section>}
- {tab==='overview'&&(readiness||<div className="overview-summary"><FundingSummary currency={displayCurrency} funding={funding} status={fundingReady?.status} excluded={excluded}/><CurrencySummary currency={displayCurrency} summary={totals[displayCurrency]}/><button type="button" className="btn secondary" onClick={()=>navigate('analytics')}><UiIcon name="chart"/>عرض تحليل الشهر</button></div>)}
+ {tab==='overview'&&(readiness||<div className="overview-summary"><FundingSummary currency={displayCurrency} funding={funding} personalBalance={personalBalance} status={fundingReady?.status} excluded={excluded}/><CurrencySummary currency={displayCurrency} summary={totals[displayCurrency]}/><button type="button" className="btn secondary" onClick={()=>navigate('analytics')}><UiIcon name="chart"/>عرض تحليل الشهر</button></div>)}
  {tab==='analytics'&&(readiness||<>
  <section className="panel insight analytics" aria-labelledby="analytics-heading"><div className="section-heading analytics-heading">
   <div><div className="eyebrow hero-kicker"><span aria-hidden="true"/> مؤشرات الميزانية</div><h2 id="analytics-heading">تحليل الشهر</h2><p className="muted">شوف رصيدك مع حركة الشهر والبنود اللي تستاهل المراجعة.</p></div>
   <button className="btn secondary" onClick={()=>navigate('history')}>عرض السجل</button>
  </div>
- <FundingSummary currency={displayCurrency} funding={funding} status={fundingReady?.status} excluded={excluded}/>
+ <FundingSummary currency={displayCurrency} funding={funding} personalBalance={personalBalance} status={fundingReady?.status} excluded={excluded}/>
  <div className="analytics-grid"><CurrencyAnalytics currency={displayCurrency} analytics={analytics[displayCurrency]}/></div>
  <p className="muted analytics-definition">التحليل يستبعد الديون والعمليات المصنّفة «تحويل». السجل والملخص يعرضان العمليات كما سُجّلت. مقياس الرسم منفصل لكل عملة.</p>
  </section>
