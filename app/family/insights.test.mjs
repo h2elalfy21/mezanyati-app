@@ -50,3 +50,20 @@ test('no fabricated increase or percentage when there are no comparable expenses
  assert.equal(info.warning,null);
  assert.equal(cairoDateKey(new Date('2026-11-30T22:15:00Z')),'2026-12-01');
 });
+
+test('monthly summary counts received EGP only, not pending, scheduled, or transfers',()=>{
+ const inputs=[
+  row('allowance','7000','2026-11-01'),
+  {...row('allowance','1000','2026-11-02'),status:'pending'},
+  row('allowance','999','2026-11-30'),
+  row('allowance','888','2026-11-02',null,'AED'),
+  row('expense','1800','2026-11-02','home'),row('expense','1300','2026-11-02','groceries'),
+  row('expense','900','2026-11-02','education'),row('expense','50','2026-11-02','personal'),
+  {...row('expense','9999','2026-11-02','food'),transfer_recorded:true}
+ ];
+ const info=spendingInsights(inputs,'2026-11','2026-11-03');
+ assert.equal(info.allowance,700000);
+ assert.equal(info.expense,405000);
+ assert.equal(info.allowance-info.expense,295000);
+ assert.deepEqual(info.categories.slice(0,3).map(x=>x.category),['home','groceries','education']);
+});

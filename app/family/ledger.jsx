@@ -1,10 +1,12 @@
 'use client';
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {entryDetails,expenseCategories,legacyCategory} from './categories.mjs';
 import {kindNames, minor, periodRows, summarize, workbook} from './report.mjs';
 
 import {SpendingInsights} from './spending-insights';
 import {PurchaseThread} from './purchase-thread';
+import {FamilyOverview} from './overview';
+import {cairoDateKey} from './insights.mjs';
 
 const currencyNames={EGP:'جنيه مصري',AED:'درهم إماراتي',SAR:'ريال سعودي',USD:'دولار أمريكي'};
 const currencyName=code=>currencyNames[code]||code;
@@ -15,13 +17,36 @@ const monthLabel=month=>dateText(month+'-01',{month:'long',year:'numeric'});
 const amount=r=>(r.kind==='expense'?'−':'+')+money(minor(r.amount));
 
 export function Ledger({space,rows,onReceipt,busy,children,memberView=false,purchaseOwner=false}){
- const [thread,setThread]=useState('');
- const [month,setMonth]=useState(''),[kind,setKind]=useState(''),[category,setCategory]=useState('');
- const months=[...new Set(rows.map(r=>r.occurred_on.slice(0,7)))].sort().reverse();
+ const [thread,setThread]=useState(''),[view,setView]=useState('overview');
+ const currentMonth=cairoDateKey().slice(0,7);
+ const [month,setMonth]=useState(currentMonth),[kind,setKind]=useState(''),[category,setCategory]=useState('');
+ const heading=useRef(null), addForm=useRef(null),lastView=useRef('overview'),addRequested=useRef(false);
+ const months=[...new Set([currentMonth,...rows.map(r=>r.occurred_on.slice(0,7))])].sort().reverse();
  const period=month?monthLabel(month):'كل الفترات';
  const scope=periodRows(rows,month);
  const shown=scope.filter(r=>(!kind||r.kind===kind)&&(!category||entryDetails(r).category===category));
- const totals=summarize(scope),exportTotals=summarize(shown);
+ const exportTotals=summarize(shown);
+ const reviews=scope.filter(r=>r.kind==='expense'&&!r.transfer_recorded);
+ const reviewList=view==='review';
+ const visibleRows=reviewList?reviews:shown;
+ const actions=[['overview',memberView?'حسابي':'الحساب'],['expenses','المصاريف'],['review','المراجعة']];
+ useEffect(()=>{
+  if(view!==lastView.current){lastView.current=view;heading.current?.focus();}
+  if(view==='expenses'&&addRequested.current){
+   addRequested.current=false;
+   const layout=addForm.current?.querySelector('details');
+   if(layout){layout.open=true;layout.querySelector('input[name=description]')?.focus();}
+  }
+ },[view]);
+ function openExpenses(group='',add=false){
+  if(add)addRequested.current=true;
+  setKind(group?'expense':'');setCategory(group);setThread('');setView('expenses');
+ }
+ function navigate(next){
+  if(next===view)return;
+  if(next==='overview'&&!month)setMonth(currentMonth);
+  setThread('');setView(next);
+ }
  const categoryLabel=category===legacyCategory?'غير مصنّف':expenseCategories[category];
  const reportFilter=[kind?kindNames[kind]:'كل الحركات',categoryLabel].filter(Boolean).join(' · ');
  function excel(){
@@ -31,30 +56,38 @@ export function Ledger({space,rows,onReceipt,busy,children,memberView=false,purc
  }
  return <>
   <div className="ledger-screen">
-   <div className="ledger-heading"><div><p className="ledger-overline">{memberView?'مصروف بالجنيه المصري':'الحساب المختار'}</p><h2>{memberView?'ملخّص مصروفك':space.label}</h2></div><label>الفترة<select value={month} onChange={e=>setMonth(e.target.value)}><option value="">كل الفترات</option>{months.map(m=><option value={m} key={m}>{monthLabel(m)}</option>)}</select></label></div>
-   {totals.map(([code,v])=><div className="ledger-metrics" key={code}>
-    {memberView&&<div className="ledger-metric ledger-member-balance"><div><span>{month?'صافي الفترة':'المتبقي من المصروف'}</span><strong><bdi>{money(v.allowance-v.expense)}</bdi></strong><small>{currencyName(code)}</small></div><svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h15a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7l14-4v4M21 11h-6a2 2 0 0 0 0 4h6"/></svg></div>}
-    <div className="ledger-metric ledger-allowance"><span>＋ المدخول</span><strong>{money(v.allowance)}</strong><small>{currencyName(code)}</small></div>
-    <div className="ledger-metric ledger-expense"><span>− المصروف</span><strong>{money(v.expense)}</strong><small>{currencyName(code)}</small></div>
-    {!memberView&&<div className="ledger-metric"><span>{month?'صافي الفترة':'المتبقي'}</span><strong>{money(v.allowance-v.expense)}</strong><small>{currencyName(code)}</small></div>}
-   </div>)}
-   <SpendingInsights rows={rows} month={month} memberView={memberView}/>
-   {children}
+   <div className="ledger-heading family-dashboard-heading">
+    <div><p className="ledger-overline">{month?(month===currentMonth?'الشهر الحالي':'الفترة المختارة'):'كل الفترات'}</p><h2 tabIndex={-1} ref={heading}>{space.label}</h2></div>
+    <label>الفترة<select value={month} onChange={e=>{setMonth(e.target.value);setThread('');}}>{view!=='overview'&&<option value="">كل الفترات</option>}{months.map(m=><option value={m} key={m}>{monthLabel(m)}</option>)}</select></label>
+   </div>
+   {view==='overview'&&<FamilyOverview rows={rows} month={month} memberView={memberView} busy={busy}
+    currencyOmitted={scope.some(r=>r.currency!=='EGP')} hasReviews={reviews.length>0}
+    onAdd={()=>openExpenses('',true)} onExpenses={openExpenses} onReview={()=>navigate('review')}/>}
+   <div ref={addForm} hidden={view!=='expenses'}>{children}</div>
+   {view==='expenses'&&<SpendingInsights rows={rows} month={month} memberView={memberView}/>}
+   {reviewList&&<div className="family-review-intro"><h3>مراجعة المشتريات</h3><p>{purchaseOwner?'افتح المصروف عشان تشوف الفاتورة أو تراجع طريقة الشراء والبدائل.':'افتح المصروف عشان تشوف الفاتورة أو تكمّل الشات الخاص بيه.'}</p></div>}
+   {view!=='overview'&&<>
+   {!reviewList&&<>
    <div className="ledger-history-heading"><div><h3>{memberView?'آخر الحركات':'سجل الحركات'}</h3><p>عدد الحركات: {shown.length.toLocaleString('ar-EG')} · {period}</p></div><label>نوع الحركة<select value={kind} onChange={e=>{setKind(e.target.value);if(e.target.value==='allowance')setCategory('');}}><option value="">الكل</option><option value="allowance">مدخول</option><option value="expense">مصروف</option></select></label></div>
    {kind!=='allowance'&&<label className="ledger-category-filter">بند المصروف<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">كل البنود</option>{Object.entries(expenseCategories).map(([value,label])=><option key={value} value={value}>{label}</option>)}<option value={legacyCategory}>غير مصنّف</option></select></label>}
    <div className="ledger-exports" aria-label="تصدير الحركات المعروضة">
      <button type="button" className="ledger-secondary" onClick={()=>window.print()} disabled={!shown.length||busy}>تصدير PDF</button>
      <button type="button" className="ledger-secondary" onClick={excel} disabled={!shown.length||busy}>تصدير Excel</button>
    </div>
-   {shown.length?<ol className="ledger-rows">{shown.map(r=>{const d=entryDetails(r);return <li key={r.id} className={'ledger-'+r.kind}>
+   </>}
+   {visibleRows.length?<ol className="ledger-rows">{visibleRows.map(r=>{const d=entryDetails(r);return <li key={r.id} className={'ledger-'+r.kind}>
     <span className="ledger-sign" aria-hidden="true">{r.kind==='expense'?'−':'＋'}</span>
-    <div className="ledger-row-description"><strong>{d.note}</strong><small>{r.kind==='expense'?d.label:kindNames[r.kind]} · {dateLabel(r.occurred_on)}</small>{r.receipt_type&&<button type="button" className="ledger-receipt" disabled={busy} onClick={()=>onReceipt(r.id)}>عرض الفاتورة</button>}</div>
+    <div className="ledger-row-description"><strong>{d.note}</strong><small>{kindNames[r.kind]}{r.kind==='expense'?' · '+d.label:''} · {dateLabel(r.occurred_on)}</small>{r.receipt_type&&<button type="button" className="ledger-receipt" disabled={busy} onClick={()=>onReceipt(r.id)}>عرض الفاتورة</button>}</div>
     <div className="ledger-row-amount"><bdi>{amount(r)}</bdi><small>{currencyName(r.currency)}</small></div>
     {r.kind==='expense'&&!r.transfer_recorded&&<>
      <button type="button" className="ledger-secondary purchase-open" aria-expanded={thread===r.id} aria-label={'شات المصروف: '+d.note} onClick={()=>setThread(current=>current===r.id?'':r.id)}> {purchaseOwner?'راجع وعلّق':'شات المصروف'}</button>
      {thread===r.id&&<PurchaseThread key={r.id} row={r} rows={rows} owner={purchaseOwner} writable={!space.revoked_at} onClose={()=>setThread('')}/>}
     </>}
-   </li>})}</ol>:<p className="ledger-empty">مفيش حركات مطابقة للفترة والنوع اللي اخترتهم.</p>}
+   </li>})}</ol>:<p className="ledger-empty">{reviewList?'مفيش مصاريف مسجّلة للمراجعة في الفترة دي.':'مفيش حركات مطابقة للفترة والنوع اللي اخترتهم.'}</p>}
+   </>}
+   <nav aria-label="أقسام مصروف العيلة" className="family-dashboard-nav">
+    {actions.map(([value,label])=><button type="button" key={value} onClick={()=>navigate(value)} aria-current={view===value?'page':undefined}>{label}</button>)}
+   </nav>
   </div>
   {shown.length>0&&<article className="family-print-report" dir="rtl">
    <header><h1>ميزانيتي | مصروف العيلة</h1><p>الحساب: {space.label} · الفترة: {period} · {reportFilter}</p>
