@@ -58,3 +58,12 @@ test('unit math needs same currency and dimension, prints actual comparable unit
  assert.match(compare('قارن 40 AED / 500 جم و 75 EGP / 1 كجم'),/بنفس العملة/);
  assert.match(compare(prompts.at(-1)[1]),/مش سعر سوق/);
 });
+
+test('family balance answers distinguish carried funds from this month’s new income',()=>{
+ const familyBalance={opening:2065500,allowance:0,available:2065500,expense:553000,closing:1512500};
+ const answer=answerCoach('فاضل كام؟',[],{scope:'family',currency:'EGP',familyBalance});
+ assert.match(answer[0],/رصيد أول الشهر/);
+ assert.match(answer[1],/المدخول الجديد/);
+ assert.match(answer[2],/١٥٬١٢٥/);
+ assert.equal(coachAlert([], 'EGP', null, familyBalance),null);
+});

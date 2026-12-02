@@ -85,15 +85,15 @@ export function coachLimit(question){
  if(!val||Number(val[1])<=0||Number(val[1])>1e9)return null;
  return Math.round(Number(val[1])*100);
 }
-export function coachAlert(rows,currency,limit){
+export function coachAlert(rows,currency,limit,familyBalance){
  if(!currencyCodes.includes(currency))return null;
- const {expense,income}=ranked(rows),target=limit??income;
- if(!target||!expense||expense/target<.8)return null;
- const basis=limit?'حد الصرف المؤقت':'المدخول المسجّل';
+ const {expense,income}=familyBalance??ranked(rows),target=limit??familyBalance?.available??income;
+ if(!(target>0)||!expense||expense/target<.8)return null;
+ const basis=limit?'حد الصرف المؤقت':familyBalance?'الرصيد المتاح':'المدخول المسجّل';
  if(expense>target)return 'تنبيه: الصرف المسجّل أعلى من '+basis+' بـ '+format(expense-target,currency)+'.';
  return 'تنبيه: الصرف المسجّل استخدم '+percent.format(expense/target)+' من '+basis+'.';
 }
-export function answerCoach(question,rows,{currency,scope,intent,limit}){
+export function answerCoach(question,rows,{currency,scope,intent,limit,familyBalance}){
  if(!currencyCodes.includes(currency))return ['اختار العملة اللي هتراجعها الأول.'];
  const q=normal(question);
  const money=v=>format(v,currency), {groups,expense,income}=ranked(rows);
@@ -109,6 +109,12 @@ export function answerCoach(question,rows,{currency,scope,intent,limit}){
    expense===0?'مفيش مصاريف مسجّلة في الفترة دي.':'المقارنة بتعتمد على الحركات المسجّلة بس.'];
  }
  if(kind==='pace'&&/^(حد الصرف|سقف الصرف|الميزانيه)(\s+\d.*)?$/.test(ascii(q)))return ['لو عايز أقارن المصاريف بحد تختاره للشهر ده، اكتب مثلًا «حد الصرف 500» بالعملة المعروضة. مش هيتحفظ في الحساب.'];
+ if(kind==='pace'&&scope==='family'&&familyBalance){
+  const {opening,allowance,expense,closing}=familyBalance;
+  return ['رصيد أول الشهر: '+money(opening)+'.',
+   'المدخول الجديد: '+money(allowance)+'، والمصروف المسجّل: '+money(expense)+'.',
+   'الرصيد المتبقي حسب السجل: '+money(closing)+'.'];
+ }
  if(!rows.length)return ['مفيش دخل أو مصاريف مسجّلة لحد النهارده في الشهر ده بالعملة المختارة. مش هخمّن أرقام.'];
  if(kind==='rank'){
   if(!expense)return ['مفيش مصاريف مسجّلة في الفترة دي.'];

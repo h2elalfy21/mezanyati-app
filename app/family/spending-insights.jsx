@@ -34,7 +34,7 @@ export function SpendingInsights({rows,month,memberView}) {
    {change!==null&&Math.abs(change)>=0.01&&<p className="ledger-insights-comparison">الصرف المسجّل {change>0?'أعلى':'أقل'} بـ{percent.format(Math.abs(change))} من نفس الفترة من الشهر اللي فات.</p>}
    {data.warning&&<aside className="ledger-insights-warning">
     <strong>{data.warning==='fast'?'المصروف ماشي بسرعة':'الصرف زاد والشهر لسه في أوله'}</strong>
-    <p>{data.warning==='fast'?'اتصرف '+percent.format(data.shareSpent)+' من المصروف اللي اتسجّل الشهر ده.':'الصرف أعلى من نفس الفترة الشهر اللي فات، حتى لو المصروف الشهري لسه ما اتسجّلش كامل.'} باقي {integer.format(data.daysLeft)} يوم في الشهر.</p>
+    <p>{data.warning==='fast'?'اتصرف '+percent.format(data.shareSpent)+' من الرصيد المتاح الشهر ده.':'الصرف أعلى من نفس الفترة الشهر اللي فات، حسب الحركات المسجّلة.'} باقي {integer.format(data.daysLeft)} يوم في الشهر.</p>
     {memberView&&<p>خلّي للكماليات سقف الأسبوع ده. حتى حامد مش عنده زرار «اشحن المصروف» 😄</p>}
    </aside>}
   </>:<p className="ledger-empty">مفيش مصروفات بالجنيه متسجّلة للفترة دي لسه.</p>}
