@@ -9,7 +9,7 @@ import {purchaseColumns,purchaseMetadata} from './purchase-review.mjs';
 import './family.css';
 
 const columns='id,owner_id,member_id,label,accepted_at,revoked_at,invite_expires';
-const entryColumns='id,kind,amount,currency,occurred_on,description,receipt_type';
+const entryColumns='id,space_id,kind,amount,currency,occurred_on,description,receipt_type';
 const allowed=['application/pdf','image/jpeg','image/png','image/webp'];
 const familyCurrency='EGP';
 const dateKey=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
@@ -214,7 +214,7 @@ export default function Family(){
     </div>)}</div>
    </section>}
    {space&&visible&&<section className="panel ledger-account-page">
-    {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download} memberView={memberView} purchaseOwner={owner}>
+    {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download} memberView={memberView} purchaseOwner={owner} viewerId={user}>
      <details className="ledger-add"><summary>{owner?'تسجيل مدخول وصل لها':<><span aria-hidden="true">＋</span> إضافة مصروف</>}</summary>
      <form key={active} onSubmit={add}>{owner?<label>البيان<input required name="description" maxLength={300}/></label>:<ExpenseDescriptionFields/>}<div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
      {!owner&&purchaseFields&&<PurchaseDetailFields/>}{!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button className={owner?'ledger-add-income':'ledger-add-expense'} disabled={busy}>تسجيل</button></form></details>

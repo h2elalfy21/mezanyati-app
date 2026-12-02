@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
+import {BudgetCoach} from './budget-coach.jsx';
 import {defaultFamilyLanding} from './family/default-landing.mjs';
 import {ReceiptPanel,putReceipt,receiptError,receiptList} from './receipts';
 import {duplicateMatch,protectedTransactionId,transactionKey} from '../lib/duplicate-transactions.mjs';
@@ -376,6 +377,7 @@ export default function Home(){
   <div className="plan-tabs" aria-label="التخطيط">{planTabs.map(([id,label,icon])=><button className="btn secondary" type="button" key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><UiIcon name={icon}/>{label}</button>)}</div>
  </nav>
  {(tab==='overview'||tab==='history'||tab==='analytics')&&<div className="view-controls"><label className="month-label">الشهر<input aria-label="اختر الشهر" type="month" value={month} onChange={e=>chooseMonth(e.target.value)}/></label>{tab!=='history'&&<CurrencyPicker value={displayCurrency} onChange={setDisplayCurrency}/>}</div>}
+ {tab==='overview'&&active?.status==='ready'&&<BudgetCoach scope="personal" userId={userId} rows={items} month={month} currency={displayCurrency} today={today}/>}
  {operation&&<div className={'notice '+(operation.error?'notice-error':'')} role={operation.error?'alert':'status'}>{operation.text}{operation.confirmDistinct&&<button type="button" className="btn secondary" onClick={operation.confirmDistinct}>دي دفعة مختلفة</button>}<button className="quiet" aria-label="إغلاق التنبيه" onClick={()=>setOperation(null)}>×</button></div>}
  {(tab==='commitments'||tab==='investments')&&<Portfolio key={userId+'/'+tab} userId={userId} kind={tab==='commitments'?'commitment':'investment'} currencies={currencies}/>}
  {(tab==='overview'||tab==='accounts')&&<section className="panel" aria-labelledby="accounts-heading">
