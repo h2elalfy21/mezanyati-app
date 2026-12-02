@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
+import {BudgetCoach} from './budget-coach.jsx';
 import {defaultFamilyLanding} from './family/default-landing.mjs';
 import {ReceiptPanel,putReceipt,receiptError,receiptList} from './receipts';
 import {duplicateMatch,protectedTransactionId,transactionKey} from '../lib/duplicate-transactions.mjs';
@@ -10,6 +11,7 @@ import {receiptDraftNote} from '../lib/receipt-details.mjs';
 import {paymentMethods,isCash,isCredit} from '../lib/receipt-inference.mjs';
 import {Portfolio} from './portfolio';
 import {AccountLedgerActions,FxHistory} from './account-ledger';
+import {BankStatement} from './bank-statement';
 import {missingLedgerSchema} from '../lib/fx-ledger.mjs';
 import {exportFields,exportHeaders,makeXlsx} from '../lib/exports.mjs';
 import {monthBounds,monthlySummary,monthlyAnalytics,filterHistory,rowKind,chronologicalHistory,groupHistory,recordedTime,currencyCodes} from '../lib/transactions.mjs';
@@ -25,9 +27,9 @@ const dateLabel=(day)=>day?new Intl.DateTimeFormat('ar-AE',{dateStyle:'medium',t
 const monthLabel=(month)=>new Intl.DateTimeFormat('ar-AE',{year:'numeric',month:'long',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z'));
 const filterDefaults={currency:'',kind:'',category:'',date:'',account:''};
 const accountDefaults={name:'',currency:'AED',opening:''};
-const mainTabs=[['overview','الرئيسية','home'],['history','الحركات','list'],['accounts','الحسابات','wallet'],['analytics','التحليل','chart']];
-const planTabs=[['commitments','الالتزامات','flag'],['investments','الاستثمارات','growth']];
-const paths={home:'M3 11 12 4l9 7v9H3z M9 20v-6h6v6',list:'M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1',wallet:'M4 7h15a1 1 0 0 1 1 1v11H4a1 1 0 0 1-1-1V7a2 2 0 0 1 2-2l12-2v4m4 4h-5a2 2 0 0 0 0 4h5',chart:'M4 4v16h16M8 16v-5m5 5V8m5 8V5',flag:'M5 21V4m0 1h13l-3 4 3 4H5',growth:'m4 17 6-6 4 4 6-8m-6 0h6v6',plus:'M12 5v14M5 12h14',sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19m7-12a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z',moon:'M20.5 15A8.6 8.6 0 0 1 9 3.5 8.6 8.6 0 1 0 20.5 15Z'};
+const mainTabs=[['overview','الرئيسية','home'],['statement','المطابقة','check'],['history','الحركات','list'],['accounts','الحسابات','wallet']];
+const planTabs=[['analytics','التحليل','chart'],['commitments','الالتزامات','flag'],['investments','الاستثمارات','growth']];
+const paths={check:'M8 3H5v18h14V7l-4-4H8z M8 13l3 3 5-6',home:'M3 11 12 4l9 7v9H3z M9 20v-6h6v6',list:'M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1',wallet:'M4 7h15a1 1 0 0 1 1 1v11H4a1 1 0 0 1-1-1V7a2 2 0 0 1 2-2l12-2v4m4 4h-5a2 2 0 0 0 0 4h5',chart:'M4 4v16h16M8 16v-5m5 5V8m5 8V5',flag:'M5 21V4m0 1h13l-3 4 3 4H5',growth:'m4 17 6-6 4 4 6-8m-6 0h6v6',plus:'M12 5v14M5 12h14',sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19m7-12a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z',moon:'M20.5 15A8.6 8.6 0 0 1 9 3.5 8.6 8.6 0 1 0 20.5 15Z'};
 function UiIcon({name}){return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>}
 function ThemeToggle(){
  const [theme,setTheme]=useState(null);
@@ -368,7 +370,7 @@ export default function Home(){
  <button className="btn secondary" onClick={()=>{setAuthMode(authMode==='login'?'signup':'login');setAuthNotice(null)}} disabled={pendingAuth}>{authMode==='login'?'إنشاء حساب':'العودة لتسجيل الدخول'}</button>
  {authNotice&&<p className={'notice '+(authNotice.error?'notice-error':'')} role={authNotice.error?'alert':'status'}>{authNotice.text}</p>}</main>;
  const readiness=!active?<div className="panel state" role="status">جارٍ تحميل عمليات الشهر…</div>:active.status==='error'?<div className="panel state" role="alert"><p>تعذّر تحميل عمليات الشهر. الأرقام غير متاحة حاليًا.</p><button className="btn secondary" onClick={refresh}>إعادة المحاولة</button></div>:null;
- return <main className="wrap">
+ return <main className={tab==='statement'?'wrap statement-view':'wrap'}>
  <header className="masthead"><div className="brand"><span className="brand-mark" aria-hidden="true">م</span><div><strong>ميزانيتي</strong><div className="muted">مساحتك المالية</div></div></div><div className="header-actions"><a className="btn secondary" href="/family">مصروف العيلة</a><ThemeToggle/><button className="btn secondary signout" onClick={signOut}>خروج</button></div></header>
  <section className="hero compact-hero"><div><div className="eyebrow hero-kicker"><span aria-hidden="true"/> ميزانيتك في لمحة</div><h1>{monthLabel(month)}</h1></div><button className="btn primary-action" onClick={startForm}><UiIcon name="plus"/>إضافة عملية</button></section>
  <nav className="workspace-nav" aria-label="أقسام ميزانيتي">
@@ -376,6 +378,7 @@ export default function Home(){
   <div className="plan-tabs" aria-label="التخطيط">{planTabs.map(([id,label,icon])=><button className="btn secondary" type="button" key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><UiIcon name={icon}/>{label}</button>)}</div>
  </nav>
  {(tab==='overview'||tab==='history'||tab==='analytics')&&<div className="view-controls"><label className="month-label">الشهر<input aria-label="اختر الشهر" type="month" value={month} onChange={e=>chooseMonth(e.target.value)}/></label>{tab!=='history'&&<CurrencyPicker value={displayCurrency} onChange={setDisplayCurrency}/>}</div>}
+ {tab==='overview'&&active?.status==='ready'&&<BudgetCoach scope="personal" userId={userId} rows={items} month={month} currency={displayCurrency} today={today}/>}
  {operation&&<div className={'notice '+(operation.error?'notice-error':'')} role={operation.error?'alert':'status'}>{operation.text}{operation.confirmDistinct&&<button type="button" className="btn secondary" onClick={operation.confirmDistinct}>دي دفعة مختلفة</button>}<button className="quiet" aria-label="إغلاق التنبيه" onClick={()=>setOperation(null)}>×</button></div>}
  {(tab==='commitments'||tab==='investments')&&<Portfolio key={userId+'/'+tab} userId={userId} kind={tab==='commitments'?'commitment':'investment'} currencies={currencies}/>}
  {(tab==='overview'||tab==='accounts')&&<section className="panel" aria-labelledby="accounts-heading">
@@ -424,7 +427,7 @@ export default function Home(){
    const clock=recordedTime(x);
    return <li key={x.id}>
     <div className="history-main"><strong>{x.category||'بدون تصنيف'}</strong><div className="history-meta"><span className={'tag kind-'+rowKind(x)}>{kinds[rowKind(x)]||'غير مصنّف'}</span>{x.accountName&&<span className="tag"><bdi>{x.accountName}</bdi></span>}{paymentMethods[x.payment_method]&&<span className="tag">{paymentMethods[x.payment_method]}</span>}{clock?<time className="history-clock" dateTime={x.created_at} aria-label={'وقت التسجيل بتوقيت دبي '+clock.label}><bdi>{clock.label}</bdi></time>:<span className="history-clock-unknown">بدون وقت</span>}</div>{x.note&&<p className="muted">{x.note}</p>}</div>
-    <strong className={'amount '+(rowKind(x)==='income'?'tone-good':rowKind(x)==='expense'?'tone-out':'')}><bdi>{money(Number(x.amount),x.currency)}</bdi></strong>
+    <strong className={'amount '+(rowKind(x)==='income'?'tone-good':rowKind(x)==='expense'?'tone-out':'')}><bdi>{rowKind(x)==='income'?'+ ':rowKind(x)==='expense'?'− ':''}{money(Number(x.amount),x.currency)}</bdi></strong>
     <button className="quiet trash" aria-label={'حذف عملية '+(x.category||'بدون تصنيف')} onClick={()=>remove(x.id)}>حذف</button>
     <div className="receipt-row"><ReceiptPanel key={userId+'/'+x.id} user={userId} transaction={x.id}/></div>
    </li>;
@@ -433,6 +436,7 @@ export default function Home(){
  </div>}
  <FxHistory key={userId} userId={userId} start={monthBounds(month).start} end={monthBounds(month).end} accounts={accounts} filters={filters} revision={revision}/>
  </section>)}
+ {tab==='statement'&&<BankStatement key={userId} accounts={accounts} userId={userId} today={today} revision={revision} refresh={refresh}/>}
  {tab==='add'&&<section className="panel"><div className="section-heading"><div><h2>عملية مالية جديدة</h2><p className="muted">تسجيل في الميزانية فقط، بدون تحويل أو دفع.</p></div></div>
  <form className="form" onSubmit={add}><label>نوع العملية<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value,account_id:'',payment_method:''})}>{Object.entries(kinds).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
  <label>{form.kind==='expense'&&(form.category==='تحويل'||(form.invoice_currency&&form.invoice_currency!==form.currency))?'المبلغ اللي اتخصم منك':'المبلغ'}<input type="number" dir="ltr" inputMode="decimal" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
