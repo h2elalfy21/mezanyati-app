@@ -8,12 +8,12 @@ const {JSDOM}=load('jsdom');
 const assert=require('node:assert/strict');
 const React=require('react');
 const {act}=React;
-const {createRoot}=require('react-dom/client');
 
 const dom=new JSDOM('<div id="root"></div>',{url:'https://example.test/family',pretendToBeVisual:true});
 Object.assign(global,{window:dom.window,document:dom.window.document,sessionStorage:dom.window.sessionStorage,location:dom.window.location,FormData:dom.window.FormData,IS_REACT_ACT_ENVIRONMENT:true});
 let clipboard='';
 Object.defineProperty(global.navigator,'clipboard',{value:{writeText:async text=>{clipboard=text}},configurable:true});
+const {createRoot}=require('react-dom/client');
 const spaces=[
  {id:'space-a',owner_id:'owner',member_id:'a',accepted_at:'ok',label:'حساب الاختبار الأول'},
  {id:'space-b',owner_id:'owner',member_id:'b',accepted_at:'ok',label:'حساب الاختبار التاني'},
@@ -24,6 +24,11 @@ const items=[
  {id:'a-old',space_id:'space-a',kind:'expense',amount:'200',currency:'EGP',occurred_on:'2026-11-29',description,purchase_merchant:'سوق تاني',purchase_channel:'store',purchase_payment:'card'},
  {id:'b-new',space_id:'space-b',kind:'expense',amount:'800',currency:'EGP',occurred_on:'2026-11-30',description:'[MEZ:1:education]\nكتب الدراسة'},
 ];
+items.push(
+ {id:'paid',space_id:'space-a',kind:'allowance',amount:'7000',currency:'EGP',occurred_on:'2026-11-01',description:'مدخول تجريبي'},
+ {id:'not-paid',space_id:'space-a',kind:'allowance',amount:'4500',currency:'EGP',occurred_on:'2026-11-01',status:'pending',description:'مدخول لسه'},
+ ...[['home',1800],['education',900],['food',1300]].map(([cat,amount])=>({id:cat,space_id:'space-a',kind:'expense',amount,currency:'EGP',occurred_on:'2026-11-25',description:'[MEZ:1:'+cat+']\nتجربة'}))
+);
 const comments=[
  {id:'test-a',entry_id:'a-new',created_at:'2026-12-01T02:00:00Z',author_side:'member',body:'رسالة تجريبية أولى'},
  {id:'test-b',entry_id:'b-new',created_at:'2026-12-01T02:00:00Z',author_side:'member',body:'تعليق خاص بالسجل التاني'}
@@ -70,6 +75,14 @@ async function mount(id,enabled=true){
 async function close(root){await act(async()=>root.unmount());}
 async function run(){
  let root=await mount('owner');
+ await change(query('.family-dashboard-heading select'),'2026-11');
+ assert.match(query('.family-balance-value').textContent,/٢٬٥٢٤٫٥/);
+ assert.equal(query('.family-balance progress').value,64);
+ assert.equal(document.querySelectorAll('.family-top li').length,3);
+ assert.match(query('.family-flow.ledger-allowance').textContent,/\+٧٬٠٠٠/);
+ assert.match(query('.family-flow.ledger-expense').textContent,/−٤٬٤٧٥٫٥/);
+ assert.equal(find('button',/إضافة مصروف أو فاتورة/),undefined);
+ await click(find('button',/راجع المصاريف والفواتير/));
  await click(query('.purchase-open'));
  assert.match(query('.purchase-thread').textContent,/رسالة تجريبية أولى/);
  assert.match(query('.purchase-thread').textContent,/سوق الحي/);
@@ -84,13 +97,22 @@ async function run(){
  assert.match(query('.purchase-thread').textContent,/هل قارنتي سعر الكيلو/);
  assert.equal(sent.at(-1).body.author_side,'owner');
  assert.equal(sent.at(-1).body.entry_id,'a-new');
+ query('.ledger-picker').open=true;
  await click(find('.ledger-account-card button',/حساب الاختبار التاني/));
+ await change(query('.family-dashboard-heading select'),'2026-11');
+ await click(find('button',/راجع المصاريف والفواتير/));
  await click(query('.purchase-open'));
  assert.match(query('.purchase-thread').textContent,/تعليق خاص بالسجل التاني/);
  assert.doesNotMatch(query('.purchase-thread').textContent,/هل قارنتي سعر الكيلو/);
  await close(root);
 
  root=await mount('a');
+ assert.equal(query('.ledger-picker'),null);
+ await change(query('.family-dashboard-heading select'),'2026-11');
+ await click(find('.family-top button',/مصاريف البيت/));
+ assert.equal(query('.ledger-category-filter select').value,'home');
+ await click(find('.family-dashboard-nav button',/حسابي/));
+ await click(find('button',/افتح شات المصاريف/));
  await click(query('.purchase-open'));
  assert.match(query('.purchase-thread').textContent,/هل قارنتي سعر الكيلو/);
  assert.doesNotMatch(query('.purchase-thread').textContent,/مراجعة وبديل أوفر|تعليق خاص بالسجل التاني/);
@@ -98,7 +120,11 @@ async function run(){
  await submit(query('.purchase-thread form'));
  assert.match(query('.purchase-thread').textContent,/أيوه، قارنت السعر/);
  assert.equal(sent.at(-1).body.author_side,'member');
+ await click(find('.family-dashboard-nav button',/حسابي/));
+ await click(find('button',/إضافة مصروف أو فاتورة/));
  const add=query('.ledger-add form');
+ assert.equal(query('.ledger-add').open,true);
+ assert.equal(document.activeElement,query('[name=description]',add));
  await change(query('[name=description]',add),'خضار من السوق');
  await change(query('[name=category]',add),'groceries');
  query('[name=amount]',add).value='30';
@@ -112,11 +138,13 @@ async function run(){
  await close(root);
 
  root=await mount('a',false);
+ await change(query('.family-dashboard-heading select'),'2026-11');
+ await click(find('button',/افتح شات المصاريف/));
  await click(query('.purchase-open'));
  assert.match(query('.purchase-thread').textContent,/الشات لسه مش متفعّل/);
  assert.equal(query('[name=purchase_merchant]'),null);
  assert.ok(query('.ledger-add [name=amount]'));
  await close(root);
- console.log('Mounted app UI: owner/member comment exchange, switching privacy, copy request, purchase metadata and missing migration fallback passed.');
+ console.log('Mounted app UI: compact monthly dashboard, EGP flows/progress, category navigation, owner/member comment exchange, switching privacy, copy request, purchase metadata and missing migration fallback passed.');
 }
 run().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>dom.window.close());

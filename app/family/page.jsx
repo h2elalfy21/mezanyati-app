@@ -6,13 +6,13 @@ import {ExpenseDescriptionFields} from './expense-description-fields';
 import {formatExpense} from './categories.mjs';
 import {PurchaseDetailFields} from './purchase-thread';
 import {purchaseColumns,purchaseMetadata} from './purchase-review.mjs';
+import {cairoDateKey} from './insights.mjs';
 import './family.css';
 
 const columns='id,owner_id,member_id,label,accepted_at,revoked_at,invite_expires';
 const entryColumns='id,kind,amount,currency,occurred_on,description,receipt_type';
 const allowed=['application/pdf','image/jpeg','image/png','image/webp'];
 const familyCurrency='EGP';
-const dateKey=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const readBase64=file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);});
 function fail(x){if(x.error)throw x.error;return x.data;}
 function canRead(space,user){
@@ -196,27 +196,36 @@ export default function Family(){
    setMsg(pending?'تم إلغاء الدعوة.':owns?'اتشال الحساب من قائمتك، من غير حذف بياناته.':'اتوقفت المشاركة.');
   },'التغيير ما تمّش. جرّب تاني.');
  }
- return <main dir="rtl" className={'family-page'+(memberView?' family-member':'')}>
-  <header className="ledger-hero"><a href={memberView?'/?view=personal':'/'}>{memberView?'↩ ميزانيتي الشخصية':'↩ ميزانيتي'}</a><h1>{memberView?'مصروفي':'مصروف العيلة'}</h1><p>{memberView?(firstName?'أهلًا يا '+firstName+'. ده سجل مصروفك.':'هنا تتابعي مصروفك وتضيفي الفواتير.'):'اختار حساب واحدة عشان تشوف سجلّها، من غير ما يختلط بميزانيتك الشخصية.'}</p></header>
+ return <main dir="rtl" className={'family-page'+(memberView?' family-member':'')+(visible&&ready===user?' family-dashboard':'')}>
+  <header className="ledger-hero">
+   <div className="family-brand">
+    <span className="family-brand-mark" aria-hidden="true">ع</span>
+    <div><h1>مصروف العيلة</h1><p>{memberView?(firstName?'أهلًا يا '+firstName+'، ده حسابك.':'حسابك الخاص بالجنيه المصري'):visible?'مصاريف العيلة بالجنيه المصري':'سجل منفصل عن ميزانيتك الشخصية'}</p></div>
+   </div>
+   <div className="family-header-actions">
+    <a href={memberView?'/?view=personal':'/'}>↩ ميزانيتي{memberView?' الشخصية':''}</a>
+    {!!user&&<button type="button" className="family-signout" disabled={busy} onClick={()=>act(null,async()=>{await supabase.auth.signOut();setRows([]);setSpaces([])},'الخروج ما تمش.')}>تسجيل خروج</button>}
+   </div>
+  </header>
   {msg&&<p role="status" className="family-status">{msg}</p>}
   {user===undefined?<p>جاري التحميل…</p>:!user? <section className="panel"><h2>{signup?'حساب جديد':'تسجيل الدخول'}</h2>
   {code&&<p>استخدمي نفس الإيميل اللي اتبعتت له الدعوة. المشاركة مش هتبدأ إلا بعد موافقتك.</p>}
   {supabase?<form onSubmit={auth}><label>البريد الإلكتروني<input required name="email" type="email" autoComplete="email"/></label><label>كلمة السر<input required name="password" type="password" autoComplete={signup?'new-password':'current-password'} minLength={signup?8:1}/></label><button disabled={busy}>{signup?'إنشاء الحساب':'دخول'}</button><button type="button" className="ghost" onClick={()=>setSignup(x=>!x)}>{signup?'عندي حساب':'إنشاء حساب جديد'}</button></form>:<p>تسجيل الدخول مش متاح حاليًا.</p>}</section>:<>
-  <button type="button" className="ghost" disabled={busy} onClick={()=>act(null,async()=>{await supabase.auth.signOut();setRows([]);setSpaces([])},'الخروج ما تمش.')}>تسجيل خروج</button>
+
   {ready===user&&<>
    {code&&<section className="panel"><h2>دعوة متابعة المصروف</h2><p>بقبول الدعوة، صاحب الدعوة هيشوف حركات وفواتير السجل ده فقط، ويقدر يعلّق على المصروف من غير ما يعدّل بياناته. تقدري توقفي المشاركة في أي وقت من هنا.</p><form onSubmit={accept}><button disabled={busy}>أوافق وأقبل الدعوة</button><button type="button" className="ghost" onClick={()=>{setCode('');sessionStorage.removeItem('family-invite');history.replaceState(null,'',location.pathname)}}>مش دلوقتي</button></form></section>}
-   {spaces.length>0&&(!memberView||spaces.length>1)&&<section className="panel ledger-picker" aria-labelledby="ledger-picker-title">
-    <h2 id="ledger-picker-title">حسابات العيلة</h2>
+   {spaces.length>0&&(!memberView||spaces.length>1)&&<details className="panel ledger-picker" aria-labelledby="ledger-picker-title" open={!visible?true:undefined}>
+    <summary id="ledger-picker-title">حسابات العيلة{space?' · '+space.label:''}</summary>
     <div className="ledger-accounts">{spaces.map(s=><div className="ledger-account-card" key={s.id}><button type="button" aria-pressed={s.id===active} disabled={busy} onClick={()=>setActive(s.id)}>
      <span className="ledger-initial" aria-hidden="true">{Array.from(s.label.trim())[0]||'•'}</span><span><strong>{s.label}</strong><small>{s.revoked_at?'المشاركة متوقفة':!s.accepted_at?'في انتظار القبول':'حساب مرتبط'}</small></span>
     </button>
     {s.owner_id===user&&<button type="button" className="ledger-remove" aria-label={(s.accepted_at?'إزالة الحساب':'إلغاء الدعوة')+' '+s.label} disabled={busy} onClick={()=>revoke(s)}>{s.accepted_at?'إزالة الحساب':'إلغاء الدعوة'}</button>}
     </div>)}</div>
-   </section>}
+   </details>}
    {space&&visible&&<section className="panel ledger-account-page">
     {loaded===active?<Ledger key={user+':'+active} space={space} rows={shown} busy={busy} onReceipt={download} memberView={memberView} purchaseOwner={owner}>
      <details className="ledger-add"><summary>{owner?'تسجيل مدخول وصل لها':<><span aria-hidden="true">＋</span> إضافة مصروف</>}</summary>
-     <form key={active} onSubmit={add}>{owner?<label>البيان<input required name="description" maxLength={300}/></label>:<ExpenseDescriptionFields/>}<div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={dateKey()}/></label></div>
+     <form key={active} onSubmit={add}>{owner?<label>البيان<input required name="description" maxLength={300}/></label>:<ExpenseDescriptionFields/>}<div className="family-grid"><label>المبلغ بالجنيه المصري<input required name="amount" type="number" min=".01" max="999999999999.99" step=".01" inputMode="decimal"/></label><label>التاريخ<input required type="date" name="date" defaultValue={cairoDateKey()}/></label></div>
      {!owner&&purchaseFields&&<PurchaseDetailFields/>}{!owner&&<label>الفاتورة (اختياري)<input name="receipt" type="file" accept={allowed.join(',')}/></label>}<button className={owner?'ledger-add-income':'ledger-add-expense'} disabled={busy}>تسجيل</button></form></details>
     </Ledger>:<p>جاري تحميل الحركات…</p>}
    </section>}
