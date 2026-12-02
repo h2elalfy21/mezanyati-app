@@ -224,7 +224,7 @@ html[data-theme=light]{--amount-credit:#076145;--amount-spend:#963b18;--stmt-nav
 .statement-compare>div>span.muted{display:block}
 .statement-badge{font-size:.77rem;padding:4px 7px;border-radius:7px;font-weight:770;white-space:nowrap}
 .statement-badge.status-matched{background:var(--stmt-match-bg);color:var(--stmt-match-text)}
-.statement-badge.status-different,.statement-badge.status-ambiguous{background:var(--stmt-diff-bg);color:var(--stmt-diff-text)}
+.statement-badge.status-different,.statement-badge.status-ambiguous,.statement-badge.status-near{background:var(--stmt-diff-bg);color:var(--stmt-diff-text)}
 .statement-badge.status-missing{background:var(--stmt-missing-bg);color:var(--stmt-missing-text)}
 .statement-badge.status-neutral{background:var(--stmt-neutral-bg);color:var(--stmt-neutral-text)}
 .statement-direction{display:flex;gap:5px;align-items:baseline;flex-wrap:wrap;font-weight:760;font-size:.9rem}

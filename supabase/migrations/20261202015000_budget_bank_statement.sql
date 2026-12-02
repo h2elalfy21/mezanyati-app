@@ -90,6 +90,18 @@ returns uuid language plpgsql security definer set search_path='' as $review$
    and (p_entry is null or t.id<>p_entry)) then
    raise exception using errcode='23505',message='A matching amount is already recorded; inspect before adding again';
  end if;
+ -- Known nearby/unassigned candidates must be reviewed in History instead of creating
+ -- another copy here. Never relink or move an existing entry in this RPC.
+ if p_action='add' and exists(
+   select 1 from public.transactions t where t.user_id=caller and t.currency=unit
+    and (t.account_id=p_account or t.account_id is null)
+    and t.occurred_on between p_date-1 and p_date+1
+    and (t.account_id is null or t.occurred_on<>p_date)
+    and coalesce(nullif(to_jsonb(t)->>'kind',''),to_jsonb(t)->>'type')=p_direction
+    and (t.amount=p_amount
+         or lower(btrim(regexp_replace(t.note,'[^[:alnum:]]+',' ','g')))=lower(btrim(regexp_replace(p_title,'[^[:alnum:]]+',' ','g')))
+         and nullif(btrim(regexp_replace(p_title,'[^[:alnum:]]+',' ','g')),'') is not null)
+ ) then raise exception using errcode='23505',message='Review nearby or unassigned entry before adding'; end if;
  if p_action='correct' then
    -- Only amount is edited; ID, original date, payment method, note, attached proof,
    -- recorded_at and the already-in-balance flag remain unchanged.

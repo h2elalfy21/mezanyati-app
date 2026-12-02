@@ -22,6 +22,9 @@ try{
  await q("insert into public.budget_accounts(id,user_id,name,currency,opening_balance,created_at) values($1,$2,'Test SAR','SAR',1000,'2023-11-01'),($3,$4,'Other USD','USD',900,'2023-11-01')",[account,user,otherAccount,stranger]);
  await q("insert into public.transactions(id,user_id,kind,type,amount,currency,category,note,occurred_on,account_id,payment_method) values($1,$3,'expense','expense',100,'SAR','Travel','Train','2023-11-03',$4,'debit'),($2,$3,'expense','expense',40,'SAR','Food','Grocery','2023-11-05',$4,'cash')",[tx,laterTx,user,account]);
  await q("insert into proof values($1,'unchanged/pointer')",[tx]);
+ await db.exec('alter table public.transactions disable trigger check_budget_transaction_account');
+ await q("insert into public.transactions(user_id,kind,type,amount,currency,category,note,occurred_on) values($1,'expense','expense',38,'SAR','Other','Old transfer','2023-11-08')",[user]);
+ await db.exec('alter table public.transactions enable trigger check_budget_transaction_account');
  await role(user);
  assert.equal((await q('select as_of_ledger from public.budget_statement_summary($1,$2)',[account,'2023-11-04']))[0].as_of_ledger,'900.00');
  await q("insert into public.budget_balance_checkpoints(id,account_id,currency,as_of,balance,basis) values(gen_random_uuid(),$1,'SAR','2023-11-04',875,'closing')",[account]);
@@ -38,11 +41,14 @@ try{
  await assert.rejects(()=>post(request(),otherAccount,'2023-11-05','expense',4,'add',null,null,'Other owner',false),{code:'42501'});
  await assert.rejects(()=>post(request(),account,'2023-11-05','transfer',4,'add',null,null,'Internal movement',false),{code:'23514'});
  await assert.rejects(()=>post(request(),account,'2023-11-05','income',55,'add',null,null,'Unchecked balance'),{code:'23514'});
+ await assert.rejects(()=>post(request(),account,'2023-11-08','expense',38,'add',null,null,'Unlinked probable duplicate',false),{code:'23505'});
+ await assert.rejects(()=>post(request(),account,'2023-11-04','expense',87,'add',null,null,'Train',false),{code:'23505'});
+ await assert.rejects(()=>post(request(),account,'2023-11-04','expense',85,'add',null,null,'Different descriptor, date one day later',false),{code:'23505'});
  const add=request();
  const [newEntry]=await post(add,account,'2023-11-06','expense',8,'add',null,null,'Bank fees',true);
  assert.equal((await post(add,account,'2023-11-06','expense',8,'add',null,null,'Bank fees',true))[0].id,newEntry.id);
  assert.equal(Number((await q("select balance from public.budget_account_balances()"))[0].balance),835);
- assert.equal((await q("select count(*)::int n from public.transactions"))[0].n,3);
+ assert.equal((await q("select count(*)::int n from public.transactions"))[0].n,4);
  const [preserved]=await q("select id,amount,payment_method,category,note from public.transactions where id=$1",[tx]);
  assert.deepEqual(preserved,{id:tx,amount:'85.00',payment_method:'debit',category:'Travel',note:'Train'});
  await assert.rejects(()=>q('select * from public.budget_statement_actions'),{code:'42501'});

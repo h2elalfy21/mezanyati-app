@@ -1,12 +1,12 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
-import {analyzeStatement,bankTitle,isStatementDate,lineDefault,markContestedMatches,parseStatementSuggestions,statementMoney} from '../lib/bank-statement.mjs';
+import {analyzeStatement,bankTitle,isStatementDate,lineDefault,markContestedMatches,nearbyStatementDays,parseStatementSuggestions,statementMoney} from '../lib/bank-statement.mjs';
 
 const money=(amount,currency)=>new Intl.NumberFormat('ar-AE',{style:'currency',currency,maximumFractionDigits:2}).format(Number(amount));
 const dates=value=>value?new Intl.DateTimeFormat('ar-AE',{dateStyle:'medium',timeZone:'UTC'}).format(new Date(value+'T00:00:00Z')):'';
-const icons={matched:'✓',different:'↔',missing:'+',ambiguous:'؟',neutral:'↔'};
-const labels={matched:'مطابق',different:'مبلغ مختلف',missing:'ناقص',ambiguous:'اختار الحركة',neutral:'تحويل داخلي'};
+const icons={matched:'✓',different:'↔',missing:'+',ambiguous:'؟',near:'؟',neutral:'↔'};
+const labels={matched:'مطابق',different:'مبلغ مختلف',missing:'ناقص',ambiguous:'اختار الحركة',near:'راجع حركة قريبة',neutral:'تحويل داخلي'};
 const directionLabels={expense:'مصروف',income:'مدخول',transfer:'تحويل داخلي'};
 const imageTypes=['image/png','image/jpeg','image/webp'];
 const unavailable=e=>['PGRST202','PGRST205','42883'].includes(e?.code);
@@ -106,10 +106,10 @@ export function BankStatement({accounts,userId,today,revision,refresh}){
   setWorking('compare');setComparison(null);setConfirm(null);setChosen({});setNotice(null);
   const cancel=new AbortController();network.current=cancel;
   try{
-   const days=[...new Set(lines.map(x=>x.date))], ledger=[];
+   const days=[...new Set(lines.flatMap(x=>nearbyStatementDays(x.date)))], ledger=[];
    for(let offset=0;;offset+=500){
-    const {data,error}=await supabase.from('transactions').select('id,kind,type,amount,occurred_on,note')
-      .eq('user_id',userId).eq('account_id',account.id).eq('currency',account.currency).in('occurred_on',days)
+    const {data,error}=await supabase.from('transactions').select('id,kind,type,amount,occurred_on,note,account_id')
+      .eq('user_id',userId).eq('currency',account.currency).or('account_id.eq.'+account.id+',account_id.is.null').in('occurred_on',days)
       .order('occurred_on',{ascending:false}).order('id',{ascending:true}).range(offset,offset+499).abortSignal(cancel.signal);
     if(cancel.signal.aborted)return;
     if(error)throw error;
@@ -134,7 +134,7 @@ export function BankStatement({accounts,userId,today,revision,refresh}){
   try{
    const {error,data}=await supabase.rpc('budget_statement_apply',{...payload,p_request:saveAttempt.current.id});
    if(error||!data){
-    const text=unavailable(error)?'الحفظ لسه مش مفعّل في قاعدة البيانات. ما اتغيرش أي مبلغ.':error?.code==='23505'?'فيه حركة بنفس المبلغ في نفس الحساب واليوم. راجعها بدل ما تتسجّل مرتين.':error?.code==='40001'?'الحركة اتغيرت بعد المقارنة. قارن تاني قبل الحفظ.':'الحفظ ما تأكّدش. راجع النتيجة وحاول بنفس البيانات.';
+    const text=unavailable(error)?'الحفظ لسه مش مفعّل في قاعدة البيانات. ما اتغيرش أي مبلغ.':error?.code==='23505'?'فيه حركة محتملة موجودة في الدفتر. راجع الحركات قبل الإضافة عشان ما تتسجّلش مرتين.':error?.code==='40001'?'الحركة اتغيرت بعد المقارنة. قارن تاني قبل الحفظ.':'الحفظ ما تأكّدش. راجع النتيجة وحاول بنفس البيانات.';
     setNotice({error:true,message:text});return;
    }
    setPosted(old=>({...old,[line.id]:{id:data,action}}));
@@ -180,8 +180,9 @@ export function BankStatement({accounts,userId,today,revision,refresh}){
      {posted[line.id]&&<p className="muted">اتراجع واتحفظ.</p>}
      {!posted[line.id]&&display!=='neutral'&&candidates.length>0&&<label>الحركة المقابلة (نفس اليوم والنوع)<select value={manual?.id??row.exact?.id??''} onChange={e=>{setChosen({...chosen,[line.id]:e.target.value});setConfirm(null);}} disabled={active}>
       <option value="">اختار من الدفتر لو دي نفس الحركة</option>{candidates.map(x=><option key={x.id} value={x.id}>{bankTitle(x.note)||'بدون وصف'} · {money(x.amount,account.currency)}</option>)}</select></label>}
-     {!posted[line.id]&&!duplicate&&display==='missing'&&!existing&&<button type="button" className="btn secondary" disabled={active} onClick={()=>beginConfirm('add',line)}>راجع إضافة الحركة الناقصة</button>}
+     {!posted[line.id]&&!duplicate&&!row.nearby?.length&&display==='missing'&&!existing&&<button type="button" className="btn secondary" disabled={active} onClick={()=>beginConfirm('add',line)}>راجع إضافة الحركة الناقصة</button>}
      {!posted[line.id]&&!duplicate&&display==='different'&&existing&&<button type="button" className="btn secondary" disabled={active} onClick={()=>beginConfirm('correct',line,existing)}>راجع تصحيح المبلغ</button>}
+     {row.nearby?.length>0&&display!=='matched'&&<div className="muted"><p>فيه حركة قريبة في الدفتر، بس يومها مختلف أو مش مربوطة بحساب. راجعها في «الحركات» قبل ما تضيف نسخة تانية.</p><ul>{row.nearby.slice(0,4).map(x=><li key={x.id}>{bankTitle(x.note)||'بدون وصف'} · {dates(x.occurred_on)} · <bdi>{money(x.amount,account.currency)}</bdi>{x.account_id===null?' · مش مربوطة بحساب':''}</li>)}</ul></div>}
      {duplicate&&display!=='matched'&&<p className="muted">فيه مبلغ مطابق في نفس اليوم. اختار الحركة لو دي نفسها بدل ما تضيفها تاني.</p>}
     </article>;
    })}</div>}

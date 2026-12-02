@@ -33,7 +33,9 @@ test('suggests a match or correction only with same date, direction and descript
  assert.equal(analyzeStatement(line,[a,other]).status,'matched');
  assert.equal(analyzeStatement(line,[{...a,amount:120}]).status,'different');
  assert.equal(analyzeStatement(line,[{...a,kind:'income'}]).status,'missing');
- assert.equal(analyzeStatement(line,[{...a,occurred_on:'2026-11-30'}]).status,'missing');
+ assert.equal(analyzeStatement(line,[{...a,occurred_on:'2026-11-30',note:'Possibly shifted value'}]).status,'near');
+ assert.equal(analyzeStatement(line,[{...a,account_id:null,note:'Legacy value'}]).status,'near');
+ assert.equal(analyzeStatement(line,[{...a,occurred_on:'2026-12-01'}]).status,'missing');
  assert.equal(analyzeStatement({...line,direction:'transfer'},[a]).status,'neutral');
  assert.deepEqual(markContestedMatches([analyzeStatement(line,[a]),analyzeStatement(line,[a])]).map(x=>x.status),['ambiguous','ambiguous']);
 });
