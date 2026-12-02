@@ -4,6 +4,7 @@ import {entryDetails,expenseCategories,legacyCategory} from './categories.mjs';
 import {kindNames, minor, periodRows, summarize, workbook} from './report.mjs';
 
 import {SpendingInsights} from './spending-insights';
+import {PurchaseThread} from './purchase-thread';
 
 const currencyNames={EGP:'جنيه مصري',AED:'درهم إماراتي',SAR:'ريال سعودي',USD:'دولار أمريكي'};
 const currencyName=code=>currencyNames[code]||code;
@@ -13,7 +14,8 @@ const dateLabel=date=>dateText(date,{day:'numeric',month:'long',year:'numeric'})
 const monthLabel=month=>dateText(month+'-01',{month:'long',year:'numeric'});
 const amount=r=>(r.kind==='expense'?'−':'+')+money(minor(r.amount));
 
-export function Ledger({space,rows,onReceipt,busy,children,memberView=false}){
+export function Ledger({space,rows,onReceipt,busy,children,memberView=false,purchaseOwner=false}){
+ const [thread,setThread]=useState('');
  const [month,setMonth]=useState(''),[kind,setKind]=useState(''),[category,setCategory]=useState('');
  const months=[...new Set(rows.map(r=>r.occurred_on.slice(0,7)))].sort().reverse();
  const period=month?monthLabel(month):'كل الفترات';
@@ -48,6 +50,10 @@ export function Ledger({space,rows,onReceipt,busy,children,memberView=false}){
     <span className="ledger-sign" aria-hidden="true">{r.kind==='expense'?'−':'＋'}</span>
     <div className="ledger-row-description"><strong>{d.note}</strong><small>{r.kind==='expense'?d.label:kindNames[r.kind]} · {dateLabel(r.occurred_on)}</small>{r.receipt_type&&<button type="button" className="ledger-receipt" disabled={busy} onClick={()=>onReceipt(r.id)}>عرض الفاتورة</button>}</div>
     <div className="ledger-row-amount"><bdi>{amount(r)}</bdi><small>{currencyName(r.currency)}</small></div>
+    {r.kind==='expense'&&!r.transfer_recorded&&<>
+     <button type="button" className="ledger-secondary purchase-open" aria-expanded={thread===r.id} aria-label={'شات المصروف: '+d.note} onClick={()=>setThread(current=>current===r.id?'':r.id)}> {purchaseOwner?'راجع وعلّق':'شات المصروف'}</button>
+     {thread===r.id&&<PurchaseThread key={r.id} row={r} rows={rows} owner={purchaseOwner} writable={!space.revoked_at} onClose={()=>setThread('')}/>}
+    </>}
    </li>})}</ol>:<p className="ledger-empty">مفيش حركات مطابقة للفترة والنوع اللي اخترتهم.</p>}
   </div>
   {shown.length>0&&<article className="family-print-report" dir="rtl">

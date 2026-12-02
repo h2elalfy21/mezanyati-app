@@ -1,0 +1,61 @@
+// Run after installing @electric-sql/pglite as a no-save test dependency, or set
+// PGLITE_MODULE to the URL of an already installed PGlite ESM module.
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const {PGlite}=await import(process.env.PGLITE_MODULE||'@electric-sql/pglite');
+const sql=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
+const db=new PGlite();
+try {
+ const owner='00000000-0000-4000-8000-000000000011', a='00000000-0000-4000-8000-000000000021', b='00000000-0000-4000-8000-000000000022', stranger='00000000-0000-4000-8000-000000000023';
+ const spaceA='00000000-0000-4000-8000-000000000031',spaceB='00000000-0000-4000-8000-000000000032';
+ const eA='00000000-0000-4000-8000-000000000041', eB='00000000-0000-4000-8000-000000000042',allowance='00000000-0000-4000-8000-000000000043';
+ await db.exec(`create role anon; create role authenticated; create schema auth;
+  create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+  create function auth.uid() returns uuid as 'select nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid' language sql stable;
+  grant usage on schema auth to anon,authenticated; grant execute on function auth.uid() to anon,authenticated;
+  insert into auth.users values ('${owner}','owner@example.test',now()),('${a}','a@example.test',now()),('${b}','b@example.test',now()),('${stranger}','outsider@example.test',now());`);
+ await db.exec(sql('family.sql'));
+ await db.exec(`insert into public.family_spaces (id,owner_id,member_id,label,accepted_at) values ('${spaceA}','${owner}','${a}','A',now()),('${spaceB}','${owner}','${b}','B',now());
+  insert into public.family_entries(id,space_id,created_by,kind,amount,currency,occurred_on,description)
+  values ('${eA}','${spaceA}','${a}','expense',100,'EGP',current_date,'Test A'),('${eB}','${spaceB}','${b}','expense',200,'EGP',current_date,'Test B'),('${allowance}','${spaceA}','${owner}','allowance',300,'EGP',current_date,'Not a purchase');`);
+ const migration=sql('supabase/migrations/20261202012000_family_purchase_review.sql');
+ await db.exec(migration);
+ await db.exec(migration);
+ const user=async id=>await db.exec(`reset role; set role authenticated; set "request.jwt.claim.sub"='${id}';`);
+ const list=async()=> (await db.query('select body from public.family_purchase_comments order by body')).rows.map(r=>r.body);
+ const post=(entry,role,body)=>db.query('insert into public.family_purchase_comments(entry_id,author_side,body) values($1,$2,$3) returning id,author_side,body,created_at',[entry,role,body]);
+ await user(owner);
+ await post(eA,'owner','A owner');
+ await post(eB,'owner','B owner');
+ await assert.rejects(post(eA,'member','spoof member'));
+ await assert.rejects(post(allowance,'owner','not a purchase'));
+ await assert.rejects(post(eA,'owner','  \n  '));
+ await assert.rejects(post(eA,'owner','x'.repeat(1201)));
+ await assert.rejects(db.query('select author_id from public.family_purchase_comments'));
+ await user(a);
+ await post(eA,'member','A member');
+ assert.deepEqual(await list(),['A member','A owner']);
+ await assert.rejects(post(eA,'owner','spoof owner'));
+ await assert.rejects(post(eB,'member','cross-member'));
+ await assert.rejects(db.query(`update public.family_purchase_comments set body='tampered'`));
+ await db.query(`insert into public.family_entries (space_id,kind,amount,currency,occurred_on,description,purchase_payment,purchase_channel,purchase_merchant) values ('${spaceA}','expense',11,'EGP',current_date,'Valid purchase','card','store','Example shop')`);
+ await assert.rejects(db.query(`insert into public.family_entries (space_id,kind,amount,currency,occurred_on,description,purchase_payment) values ('${spaceA}','expense',11,'EGP',current_date,'Invalid purchase','Card number')`));
+ await user(b);
+ assert.deepEqual(await list(),['B owner']);
+ await user(stranger);
+ assert.deepEqual(await list(),[]);
+ await assert.rejects(post(eA,'member','outsider'));
+ await db.exec('reset role; set role anon;');
+ await assert.rejects(db.query('select id from public.family_purchase_comments'));
+ await user(owner);
+ assert.deepEqual(await list(),['A member','A owner','B owner']);
+ await db.query('select public.family_revoke($1)',[spaceA]);
+ assert.deepEqual(await list(),['B owner']);
+ await assert.rejects(post(eA,'owner','revoked owner'));
+ await user(a);
+ assert.deepEqual(await list(),['A member','A owner']);
+ await assert.rejects(post(eA,'member','archived chat'));
+ await user(b);
+ assert.deepEqual(await list(),['B owner']);
+ console.log('PGlite purchase chat: owner/member, cross-member/outsider/anonymous isolation, role spoofing, invalid data, revocation, replayable migration passed.');
+} finally {await db.close();}
