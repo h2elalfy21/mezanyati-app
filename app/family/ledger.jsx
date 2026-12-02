@@ -7,7 +7,7 @@ import {SpendingInsights} from './spending-insights';
 import {PurchaseThread} from './purchase-thread';
 import {FamilyOverview} from './overview';
 import {BudgetCoach} from '../budget-coach.jsx';
-import {cairoDateKey} from './insights.mjs';
+import {cairoDateKey,spendingInsights} from './insights.mjs';
 
 const currencyNames={EGP:'جنيه مصري',AED:'درهم إماراتي',SAR:'ريال سعودي',USD:'دولار أمريكي'};
 const currencyName=code=>currencyNames[code]||code;
@@ -25,6 +25,7 @@ export function Ledger({space,rows,onReceipt,busy,children,memberView=false,purc
  const months=[...new Set([currentMonth,...rows.map(r=>r.occurred_on.slice(0,7))])].sort().reverse();
  const period=month?monthLabel(month):'كل الفترات';
  const scope=periodRows(rows,month);
+ const familyBalance=view==='overview'?spendingInsights(rows,month,coachToday):null;
  const shown=scope.filter(r=>(!kind||r.kind===kind)&&(!category||entryDetails(r).category===category));
  const exportTotals=summarize(shown);
  const reviews=scope.filter(r=>r.kind==='expense'&&!r.transfer_recorded);
@@ -61,10 +62,10 @@ export function Ledger({space,rows,onReceipt,busy,children,memberView=false,purc
     <div><p className="ledger-overline">{month?(month===currentMonth?'الشهر الحالي':'الفترة المختارة'):'كل الفترات'}</p><h2 tabIndex={-1} ref={heading}>{space.label}</h2></div>
     <label>الفترة<select value={month} onChange={e=>{setMonth(e.target.value);setThread('');}}>{view!=='overview'&&<option value="">كل الفترات</option>}{months.map(m=><option value={m} key={m}>{monthLabel(m)}</option>)}</select></label>
    </div>
-   {view==='overview'&&<FamilyOverview rows={rows} month={month} memberView={memberView} busy={busy}
+   {view==='overview'&&<FamilyOverview balance={familyBalance} memberView={memberView} busy={busy}
     currencyOmitted={scope.some(r=>r.currency!=='EGP')} hasReviews={reviews.length>0}
     onAdd={()=>openExpenses('',true)} onExpenses={openExpenses} onReview={()=>navigate('review')}/>}
-   {view==='overview'&&<BudgetCoach scope="family" userId={viewerId} space={space} rows={rows} month={month||currentMonth} currency="EGP" today={coachToday}/>}
+   {view==='overview'&&<BudgetCoach scope="family" userId={viewerId} space={space} rows={rows} month={month||currentMonth} currency="EGP" today={coachToday} familyBalance={familyBalance}/>}
    <div ref={addForm} hidden={view!=='expenses'}>{children}</div>
    {view==='expenses'&&<SpendingInsights rows={rows} month={month} memberView={memberView}/>}
    {reviewList&&<div className="family-review-intro"><h3>مراجعة المشتريات</h3><p>{purchaseOwner?'افتح المصروف عشان تشوف الفاتورة أو تراجع طريقة الشراء والبدائل.':'افتح المصروف عشان تشوف الفاتورة أو تكمّل الشات الخاص بيه.'}</p></div>}
