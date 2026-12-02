@@ -85,15 +85,29 @@ export function coachLimit(question){
  if(!val||Number(val[1])<=0||Number(val[1])>1e9)return null;
  return Math.round(Number(val[1])*100);
 }
-export function coachAlert(rows,currency,limit,familyBalance){
+// Dashboard and coach share the same cash-ledger figures, in minor units.
+export function personalFundingSnapshot(funding){
+ if(!funding)return null;
+ const amounts=['base_balance','inflows','outflows','ending_balance'].map(key=>{
+  const value=funding[key];
+  return typeof value==='number'||(typeof value==='string'&&value.trim())?Math.round(Number(value)*100):NaN;
+ });
+ if(!amounts.every(Number.isSafeInteger)||amounts[2]<0)return null;
+ const [opening,income,expense,closing]=amounts;
+ // Ending plus non-transfer outflows is opening + received income + net FX + reconciliation.
+ const available=closing+expense;
+ if(!Number.isSafeInteger(available))return null;
+ return {opening,income,expense,closing,available,share:available>0?expense/available:null};
+}
+export function coachAlert(rows,currency,limit,periodBalance,scope){
  if(!currencyCodes.includes(currency))return null;
- const {expense,income}=familyBalance??ranked(rows),target=limit??familyBalance?.available??income;
+ const {expense,income}=(limit?null:periodBalance)??ranked(rows),target=limit??periodBalance?.available??(scope==='personal'?null:income);
  if(!(target>0)||!expense||expense/target<.8)return null;
- const basis=limit?'حد الصرف المؤقت':familyBalance?'الرصيد المتاح':'المدخول المسجّل';
+ const basis=limit?'حد الصرف المؤقت':periodBalance?'الرصيد المتاح':'المدخول المسجّل';
  if(expense>target)return 'تنبيه: الصرف المسجّل أعلى من '+basis+' بـ '+format(expense-target,currency)+'.';
  return 'تنبيه: الصرف المسجّل استخدم '+percent.format(expense/target)+' من '+basis+'.';
 }
-export function answerCoach(question,rows,{currency,scope,intent,limit,familyBalance}){
+export function answerCoach(question,rows,{currency,scope,intent,limit,familyBalance,personalBalance}){
  if(!currencyCodes.includes(currency))return ['اختار العملة اللي هتراجعها الأول.'];
  const q=normal(question);
  const money=v=>format(v,currency), {groups,expense,income}=ranked(rows);
@@ -109,6 +123,13 @@ export function answerCoach(question,rows,{currency,scope,intent,limit,familyBal
    expense===0?'مفيش مصاريف مسجّلة في الفترة دي.':'المقارنة بتعتمد على الحركات المسجّلة بس.'];
  }
  if(kind==='pace'&&/^(حد الصرف|سقف الصرف|الميزانيه)(\s+\d.*)?$/.test(ascii(q)))return ['لو عايز أقارن المصاريف بحد تختاره للشهر ده، اكتب مثلًا «حد الصرف 500» بالعملة المعروضة. مش هيتحفظ في الحساب.'];
+ if(kind==='pace'&&scope==='personal'){
+  if(!personalBalance)return ['الرصيد المتاح للفترة مش ظاهر بالعملة دي. مش هحسب نسبة الصرف من الدخل لوحده.'];
+  const {opening,income,expense,closing,available,share}=personalBalance;
+  return ['رصيد أول الفترة: '+money(opening)+'، والدخل اللي وصل: '+money(income)+'.',
+   'خرج من الحسابات '+money(expense)+(share===null?'.':' من '+money(available)+' متاح ('+percent.format(share)+').'),
+   'الرصيد المتبقي حسب السجل: '+money(closing)+'.'];
+ }
  if(kind==='pace'&&scope==='family'&&familyBalance){
   const {opening,allowance,expense,closing}=familyBalance;
   return ['رصيد أول الشهر: '+money(opening)+'.',
