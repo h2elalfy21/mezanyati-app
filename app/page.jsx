@@ -9,6 +9,8 @@ import {ReceiptScan} from './receipt-scan';
 import {receiptDraftNote} from '../lib/receipt-details.mjs';
 import {paymentMethods,isCash,isCredit} from '../lib/receipt-inference.mjs';
 import {Portfolio} from './portfolio';
+import {AccountLedgerActions,FxHistory} from './account-ledger';
+import {missingLedgerSchema} from '../lib/fx-ledger.mjs';
 import {exportFields,exportHeaders,makeXlsx} from '../lib/exports.mjs';
 import {monthBounds,monthlySummary,monthlyAnalytics,filterHistory,rowKind,chronologicalHistory,groupHistory,recordedTime,currencyCodes} from '../lib/transactions.mjs';
 
@@ -57,6 +59,8 @@ function FundingSummary({currency,funding,status,excluded}){
  <div className="section-heading"><div><div className="eyebrow">الرصيد والحركة</div><h2 id="funding-title">حسبة الرصيد المسجّل</h2></div><bdi className="tag">{currency}</bdi></div>
  {funding?<><div className="funding-total"><Figure label="المتبقي حسب السجل للفترة المعروضة" value={Number(funding.ending_balance)} currency={currency}/></div>
  <div className="figures"><Figure label="الرصيد قبل حركات الفترة" value={Number(funding.base_balance)} currency={currency}/><Figure label="+ دخل الحسابات" value={Number(funding.inflows)} currency={currency}/><Figure label="− خارج من الحسابات" value={Number(funding.outflows)} currency={currency}/></div>
+ {Number(funding.fx_net)!==0&&funding.fx_net!=null&&<p>صافي تحويلات العملة: <bdi>{money(Number(funding.fx_net),currency)}</bdi></p>}
+ {Number(funding.reconciliation_net)!==0&&funding.reconciliation_net!=null&&<p>فرق مطابقة الرصيد: <bdi>{money(Number(funding.reconciliation_net),currency)}</bdi></p>}
  <p className="muted">ده رصيد دفتر «ميزانيتي»، مش قراءة مباشرة من البنك. الحركات المحتسبة في الرصيد الافتتاحي ما بتتحسبش تاني.</p></>:<p className="muted">{status==='error'?'حسبة الرصيد مش متاحة دلوقتي. الأرقام المسجّلة في الحسابات ما اتغيّرتش.':status==='ready'?'مفيش حساب مسجّل بالعملة دي للفترة المعروضة.':'جارٍ حساب الرصيد…'}</p>}
  {excluded>0&&<p className="muted">فيه {excluded} حركة في سجل الشهر من غير حساب نقدي، أو محسوبة في الرصيد الافتتاحي، أو بعد النهارده. بتظهر في السجل، لكن مش بتتضاف في الحسبة دي.</p>}
  </section>;
@@ -218,7 +222,9 @@ export default function Home(){
  useEffect(()=>{
   if(!userId)return;
   const ac=new AbortController(),{start,end}=monthBounds(month);
-  (async()=>{try{const {data,error}=await supabase.rpc('budget_month_funding',{date_start:start,date_end:end}).abortSignal(ac.signal);
+  (async()=>{try{const args={date_start:start,date_end:end};
+    let {data,error}=await supabase.rpc('budget_month_funding_v2',args).abortSignal(ac.signal);
+    if(!ac.signal.aborted&&missingLedgerSchema(error))({data,error}=await supabase.rpc('budget_month_funding',args).abortSignal(ac.signal));
     if(!ac.signal.aborted)setFundingState({key:requestKey,status:error?'error':'ready',rows:error?[]:data??[]});
   }catch{if(!ac.signal.aborted)setFundingState({key:requestKey,status:'error',rows:[]})}})();
   return ()=>ac.abort();
@@ -378,6 +384,7 @@ export default function Home(){
   {!accountsReady?<p role={accountState?.status==='error'?'alert':'status'} className="muted">{accountState?.status==='error'?'الأرصدة غير متاحة حاليًا.':'جارٍ تحميل الأرصدة…'} {accountState?.status==='error'&&<button className="quiet" onClick={refresh}>إعادة المحاولة</button>}</p>:<>
    {accounts.length?<><div className="figures">{Object.keys(currencies).filter(c=>liquidAccounts.some(a=>a.currency===c)).map(c=><Figure key={c} label={'المتاح · '+c} currency={c} value={liquidAccounts.filter(a=>a.currency===c).reduce((n,a)=>n+Math.round(Number(a.balance)*100),0)/100}/>)}</div>
    <ul className="wallet-cards">{accounts.map(a=><li key={a.id}><div className="wallet-card-top"><AccountIcon name={a.name}/><bdi className="tag">{a.currency}</bdi></div><strong className="wallet-name">{a.name}{isCredit(a.name)&&' · ائتمان'}</strong><strong className={Number(a.balance)<0?'tone-out wallet-value':'wallet-value'}><bdi>{money(Number(a.balance),a.currency)}</bdi></strong></li>)}</ul></>:<p className="muted">مفيش حسابات مسجّلة لسه. أضف حساب بنكي أو الكاش.</p>}
+   {tab==='accounts'&&<AccountLedgerActions key={userId} accounts={liquidAccounts} today={today} refresh={refresh} openHistory={()=>{setMonth(today.slice(0,7));setFilters(filterDefaults);navigate('history')}}/>}
    {tab==='accounts'&&<details><summary>إضافة حساب جديد</summary><p className="muted">الرصيد الافتتاحي بيتكتب مرة واحدة للحساب الجديد. بعد كده الرصيد بيتحدّث تلقائيًا مع أي دخل أو مصروف متسجل على الحساب. العمليات اللي اتحسبت قبل كده ما بتتخصمش تاني.</p>
    <form className="form" onSubmit={addAccount}><label>اسم الحساب<input name="account_name" autoComplete="off" maxLength={50} required placeholder="مثال: FAB أو DIB أو الكاش" value={accountForm.name} onChange={e=>setAccountForm({...accountForm,name:e.target.value})}/></label>
    <label>عملة الحساب<select name="account_currency" value={accountForm.currency} onChange={e=>setAccountForm({...accountForm,currency:e.target.value})}>{Object.entries(currencies).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
@@ -423,7 +430,9 @@ export default function Home(){
    </li>;
   })}</ul>
  </section>)}
- </div>}</section>)}
+ </div>}
+ <FxHistory key={userId} userId={userId} start={monthBounds(month).start} end={monthBounds(month).end} accounts={accounts} filters={filters} revision={revision}/>
+ </section>)}
  {tab==='add'&&<section className="panel"><div className="section-heading"><div><h2>عملية مالية جديدة</h2><p className="muted">تسجيل في الميزانية فقط، بدون تحويل أو دفع.</p></div></div>
  <form className="form" onSubmit={add}><label>نوع العملية<select value={form.kind} onChange={e=>setForm({...form,kind:e.target.value,account_id:'',payment_method:''})}>{Object.entries(kinds).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
  <label>{form.kind==='expense'&&(form.category==='تحويل'||(form.invoice_currency&&form.invoice_currency!==form.currency))?'المبلغ اللي اتخصم منك':'المبلغ'}<input type="number" dir="ltr" inputMode="decimal" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
