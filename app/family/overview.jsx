@@ -1,5 +1,4 @@
 'use client';
-import {spendingInsights,cairoDateKey} from './insights.mjs';
 
 const compact = new Intl.NumberFormat('ar-EG',{maximumFractionDigits:2});
 const money = minor => compact.format(minor/100);
@@ -11,22 +10,22 @@ const categoryNotes = Object.freeze({
  clothing:'ملابس وأحذية', other:'مصروفات أخرى', uncategorized:'مصروفات من غير تصنيف'
 });
 
-export function FamilyOverview({rows,month,memberView,busy,currencyOmitted,hasReviews,onAdd,onReview,onExpenses}) {
- const {allowance,expense,categories,shareSpent,isCurrent,target}=spendingInsights(rows,month || cairoDateKey().slice(0,7));
- const remainder=allowance-expense;
+export function FamilyOverview({balance,memberView,busy,currencyOmitted,hasReviews,onAdd,onReview,onExpenses}) {
+ const {opening,available,closing,allowance,expense,categories,shareSpent,isCurrent,target}=balance;
  const hasActivity=allowance>0||expense>0;
  const progress=shareSpent===null?null:Math.min(100,Math.round(shareSpent*100));
  return <div className="family-overview">
   <section className="family-balance" aria-labelledby="family-balance-label">
-   <p id="family-balance-label">{isCurrent?'فاضل من مصروف الشهر':'فاضل من مصروف '+monthText(target)}</p>
-   <div className="family-balance-value"><strong><bdi>{money(remainder)}</bdi></strong><span>جنيه</span></div>
-   {progress!==null&&<progress max={100} value={progress} aria-label="نسبة المصروف من المدخول المسجّل"/>}
-   <p>{hasActivity?<>{'اتصرف '}<bdi>{money(expense)}</bdi>{allowance>0?<> من إجمالي <bdi>{money(allowance)}</bdi> جنيه</>:' جنيه، من غير مدخول مسجّل'}</>:'لسه مفيش مدخول أو مصروف مسجّل للفترة دي.'}</p>
-   {shareSpent!==null&&shareSpent>1&&<p>المصروف عدى المدخول المسجّل.</p>}
+   <p id="family-balance-label">{isCurrent?'الرصيد المتبقي لحد النهارده':'رصيد نهاية '+monthText(target)}</p>
+   <div className="family-balance-value"><strong><bdi>{money(closing)}</bdi></strong><span>جنيه</span></div>
+   {progress!==null&&<progress max={100} value={progress} aria-label="نسبة المصروف من الرصيد المتاح"/>}
+   <p>رصيد أول الشهر (مُرحّل): <strong><bdi>{money(opening)}</bdi> جنيه</strong></p>
+   <p>{hasActivity?<>اتصرف <bdi>{money(expense)}</bdi> جنيه{available>0?<> من <bdi>{money(available)}</bdi> جنيه متاح</>:null}.</>:'مفيش مدخول أو مصروف جديد مسجّل للفترة دي.'}</p>
+   {expense>0&&closing<0&&<p>المصروف عدى الرصيد المتاح.</p>}
   </section>
   <div className="family-flow-pair">
-   <div className="family-flow ledger-allowance"><span>＋ مدخول وصل</span><strong><bdi>+{money(allowance)}</bdi> جنيه</strong></div>
-   <div className="family-flow ledger-expense"><span>− المصروف</span><strong><bdi>−{money(expense)}</bdi> جنيه</strong></div>
+   <div className="family-flow ledger-allowance"><span>＋ مدخول الشهر</span><strong><bdi>+{money(allowance)}</bdi> جنيه</strong></div>
+   <div className="family-flow ledger-expense"><span>− مصروف الشهر</span><strong><bdi>−{money(expense)}</bdi> جنيه</strong></div>
   </div>
   {currencyOmitted&&<p className="family-currency-note">الملخص بالجنيه المصري. الحركات القديمة بعملات تانية بتفضل ظاهرة بعملتها في سجل الحركات.</p>}
   <section aria-labelledby="family-top-label" className="family-top">
