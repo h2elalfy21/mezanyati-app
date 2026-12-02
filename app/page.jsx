@@ -1,7 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '../lib/supabase';
-import {BudgetCoach} from './budget-coach';
+import {BudgetCoach} from './budget-coach.jsx';
 import {defaultFamilyLanding} from './family/default-landing.mjs';
 import {ReceiptPanel,putReceipt,receiptError,receiptList} from './receipts';
 import {duplicateMatch,protectedTransactionId,transactionKey} from '../lib/duplicate-transactions.mjs';

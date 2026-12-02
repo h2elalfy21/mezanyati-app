@@ -13,6 +13,7 @@ const unitNumber=new Intl.NumberFormat('ar-EG',{maximumFractionDigits:6});
 const percent=new Intl.NumberFormat('ar-EG',{style:'percent',maximumFractionDigits:1});
 const format=(minor,c)=>number.format(minor/100)+' '+c;
 const clean=s=>String(s??'').replace(/[\p{C}]/gu,' ').trim().slice(0,70);
+const posted=new Set(['received','posted','confirmed','settled']);
 const internal=new Set(['تحويل','تحويل داخلي','سداد كريدت كارد','سداد بطاقة','transfer','internal transfer','internal_transfer','credit card payment','fx']);
 const alternative=[
  [/طعام|اكل|مطاعم|دليفري|توصيل/,'لو فيه طلبات بتتكرر، جرّب استلام طلب واحد بدل الدليفري، أو وجبة في البيت. قارن الإجمالي بعد رسوم التوصيل.'],
@@ -39,6 +40,7 @@ export function coachRows(rows,{scope,userId,currency,month,today,spaceId}){
    category=entryDetails(r).label;
   }else continue;
   if(kind!=='expense'&&kind!=='income')continue;
+  if(r.status!=null&&!posted.has(r.status))continue;
   const cents=Math.round(Number(r.amount)*100);
   if(!Number.isSafeInteger(cents)||cents<=0)continue;
   out.push({kind,cents,category:clean(category)||'بدون تصنيف',delivery:kind==='expense'&&r.purchase_channel==='delivery'});

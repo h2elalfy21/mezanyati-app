@@ -22,7 +22,7 @@ test('personal scope omits foreign identity, currencies, future/other periods, t
  assert.deepEqual(coachRows(entries,{...scope,userId:null}),[]);
 });
 test('conflicting sibling, currency, linked transfer and receipt/payment details never become model inputs',()=>{
- const model=coachRows([f({}),f({kind:'allowance',amount:80}),f({space_id:'other',amount:9999}),
+ const model=coachRows([f({}),f({kind:'allowance',amount:80}),f({kind:'allowance',amount:1000,status:'pending'}),f({space_id:'other',amount:9999}),
   f({currency:'SAR'}),f({transfer_recorded:true}),f({space_id:undefined}),f({receipt_type:'image/png',purchase_channel:'delivery',purchase_merchant:'private name',amount:10})],family);
  assert.equal(model.length,3);
  assert.deepEqual(Object.keys(model[0]),['kind','cents','category','delivery']);
